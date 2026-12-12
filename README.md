@@ -46,4 +46,9 @@ Probe:
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/CielHub/Ambatopia/main/probe-growtopian-1.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/CielHub/Ambatopia/main/probe-growtopian-2.lua"))()
 ```
+
+Probe-2 membedah Trees + Animation yang NO di tes pertama Topian v0.1.0
+(window muncul, refs inti OK semua; user 12 Des 20:50: gerak + aksi aman,
+minta kejar animasi tangan).
