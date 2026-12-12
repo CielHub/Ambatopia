@@ -26,11 +26,23 @@ namanya memang pas: Amba + Growtopian.
 
 - [x] 12 Des 2026: `probe-growtopian-1.lua` disiapkan (struktur + tanda
       tangan getgc + teks GUI + tipe id ItemDB; read-only, compile Luau OK).
-- [ ] User menjalankan probe di dalam world Growtopian, tempel laporannya.
-- [ ] Dari laporan: tentukan basis porting (AmbaHub penuh vs inti v7.4 ala
-      GrowCity) + tulis adapter, lalu `growtopian.lua` Topian v0.1.0.
+- [x] Probe-1 dijalankan user 12 Des 21:31 WIB (PlaceVersion 51, laporan
+      parsial terpotong di bagian F): Growtopian saudara dekat Growlock —
+      Shared/WorldRemotes/GameGui ada, ItemDB 11.793 entri id angka,
+      World Lock=242, Net call/ask/buy/drop/leave, WorldMenu di
+      Client.UI. Temuan: `PROBE1-FINDINGS.md`.
+- [x] **Topian v0.1.0**: salinan AmbaHub v8.2.6, hanya identitas diganti
+      (Ambatopia/KzoyzTopian) + default blacklist/whitelist Penjaga
+      dikosongkan. Compile Luau OK. Menunggu tes in-game bertahap:
+      window → gerak → 1 aksi place/break → Farmer kecil → Pabrik.
 
-## Loadstring probe
+## Loadstring
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/CielHub/Ambatopia/main/growtopian.lua"))()
+```
+
+Probe:
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/CielHub/Ambatopia/main/probe-growtopian-1.lua"))()
