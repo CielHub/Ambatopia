@@ -1,4 +1,4 @@
--- Ambatopia Topian v0.1.0 | Port AmbaHub v8.2.6 untuk Growtopian
+-- Ambatopia Topian v0.1.1 | Port AmbaHub v8.2.6 untuk Growtopian
 -- Basis: snapshot k-v8.2.6.lua. Yang diubah HANYA identitas + default
 -- Penjaga (blacklist/whitelist Growlock dikosongkan). Mesin identik.
 -- Config: KzoyzTopian. Belum tes in-game: tes window -> gerak -> 1 aksi.
@@ -1356,9 +1356,12 @@ local function isPunchFn(fn)
     return hasVend and hasMark
 end
 
--- Fungsi game yang menggambar tangan karakter saat memukul / memasang
--- v5.9.5: skor fungsi tangan = berapa dari 3 penanda ("forearm", "heldReach", "punchReach") yang ada.
--- Dulu wajib ketiganya; kalau game mengganti satu nama, fungsi tangan tidak ketemu -> Animation: NO.
+-- Fungsi game yang menggambar tangan karakter saat memukul / memasang.
+-- Growlock: penanda "forearm"/"heldReach"/"punchReach". Growtopian
+-- (probe-2, 12 Des 2026): fungsi tangannya TIDAK punya forearm/punchReach,
+-- penandanya armAmt/swingHeld/swingRot/armBack/armFront/heldReach/heldBack.
+-- Skor berbobot: fungsi tangan asli Growtopian=7, Growlock=5, fungsi
+-- mirip lain (hideRigSingle/pose) <=2. Ambang kandidat >=4.
 function Anim.armScore(fn)
     if not getconsts then return 0 end
     if islclosure and not islclosure(fn) then return 0 end
@@ -1368,27 +1371,22 @@ function Anim.armScore(fn)
     end
     local ok, consts = pcall(getconsts, fn)
     if not ok or type(consts) ~= "table" then return 0 end
-    local a, b, c = false, false, false
+    local w = {
+        forearm = 2, punchReach = 2, heldReach = 1, armFront = 1,
+        armBack = 1, swingHeld = 1, heldBack = 1, armAmt = 1, swingRot = 1,
+    }
+    local seen, score = {}, 0
     for _, k in pairs(consts) do
-        if k == "forearm" then a = true
-        elseif k == "heldReach" then b = true
-        elseif k == "punchReach" then c = true end
+        if w[k] and not seen[k] then
+            seen[k] = true
+            score += w[k]
+        end
     end
-    return (a and 1 or 0) + (b and 1 or 0) + (c and 1 or 0)
+    return score
 end
 
 function Anim.isArmFn(fn)
-    if not getconsts then return false end
-    if islclosure and not islclosure(fn) then return false end
-    local ok, consts = pcall(getconsts, fn)
-    if not ok or type(consts) ~= "table" then return false end
-    local a, b, c = false, false, false
-    for _, k in pairs(consts) do
-        if k == "forearm" then a = true
-        elseif k == "heldReach" then b = true
-        elseif k == "punchReach" then c = true end
-    end
-    return a and b and c
+    return Anim.armScore(fn) >= 4
 end
 
 -- Cari nomor upvalue "aksi terakhir" (tabel {t, x, y, facing} atau nil) di fungsi tangan.
@@ -1953,8 +1951,8 @@ function Anim.findFast()
             seen[fn] = true
             n += 1
             local sc = Anim.armScore(fn)
-            if sc >= 2 and sc > bestScore then best, bestScore = fn, sc end
-            if sc == 3 then break end
+            if sc >= 4 and sc > bestScore then best, bestScore = fn, sc end
+            if sc >= 7 then break end
             for _, u in pairs(getUpvalues(fn)) do
                 if type(u) == "function" and not seen[u] then queue[#queue + 1] = u end
             end
@@ -1968,7 +1966,7 @@ function Anim.findFast()
     if getgc and os.clock() >= (Anim.nextGc or 0) then
         Anim.nextGc = os.clock() + 60
         for _, v in ipairs(getgc(true)) do
-            if type(v) == "function" and Anim.armScore(v) >= 2 then
+            if type(v) == "function" and Anim.armScore(v) >= 4 then
                 Refs.Arm = v
                 if Anim.bind(v) then return true end
             end
@@ -9020,7 +9018,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "Ambatopia",
     Icon = "sprout",
-    Author = "Topian v0.1.0 | Port AmbaHub v8.2.6",
+    Author = "Topian v0.1.1 | Port AmbaHub v8.2.6",
     Folder = "KzoyzTopian",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",

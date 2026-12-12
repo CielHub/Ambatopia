@@ -33,8 +33,14 @@ namanya memang pas: Amba + Growtopian.
       Client.UI. Temuan: `PROBE1-FINDINGS.md`.
 - [x] **Topian v0.1.0**: salinan AmbaHub v8.2.6, hanya identitas diganti
       (Ambatopia/KzoyzTopian) + default blacklist/whitelist Penjaga
-      dikosongkan. Compile Luau OK. Menunggu tes in-game bertahap:
-      window → gerak → 1 aksi place/break → Farmer kecil → Pabrik.
+      dikosongkan. Tes pertama user: window muncul, refs inti OK semua,
+      Trees/Animation NO; gerak + aksi aman.
+- [x] Probe-2: Trees NO karena world tanpa pohon (tile pohon 0);
+      fungsi tangan Growtopian tidak punya penanda forearm/punchReach.
+- [x] **Topian v0.1.1**: skor penanda animasi berbobot (Growlock +
+      Growtopian), ambang kandidat >=4; simulasi laporan probe-2:
+      tangan asli 7, fungsi mirip <=2. Menunggu tes Animation OK +
+      lengan berayun saat Auto Farm, lalu Farmer kecil → Pabrik.
 
 ## Loadstring
 
