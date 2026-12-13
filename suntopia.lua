@@ -1,9 +1,13 @@
--- AmbaSun ST v0.1.0 | Port AmbaHub hook-free untuk Suntopia
+-- AmbaSun ST v0.1.1 | Port AmbaHub hook-free + safe-boot untuk Suntopia
 -- HOOK-FREE TOTAL: tidak mengganti fungsi game apa pun (anti-cheat
 -- Suntopia mendeteksi Hook:Keybind.isDown). Gerak via
 -- VirtualInputManager SendKeyEvent A/D/W/S (terbukti probe-3).
 -- Fitur ditahan: Mode Lite, Infinite Jump, Fly/Ghost, Walkspeed,
 -- animasi tangan (setupvalue) -- semua menolak dengan pesan.
+-- v0.1.1: anti-cheat juga mendeteksi ForeignCall (memanggil fungsi
+-- game dari thread executor, terbukti ForeignCall:Net.tile saat
+-- place). Semua aksi yang memanggil fungsi game DITAHAN sampai ada
+-- jalur input; safe-boot: fitur tidak auto-nyala saat execute.
 -- DRAF LOKAL, belum push, belum tes in-game.
 
 local G = (getgenv and getgenv()) or _G
@@ -325,6 +329,9 @@ local St = {
         down = Enum.KeyCode.S,
     },
     heldMsg = "tidak tersedia di Suntopia (anti-cheat hook)",
+    boot = true,      -- safe-boot: selama UI dibangun, fitur tidak boleh start
+    foreignMsg = "ditahan di Suntopia (ForeignCall)",
+    gateAt = {},      -- throttle notifikasi gerbang per jalur
 }
 do
     local okV, vim = pcall(function() return game:GetService("VirtualInputManager") end)
@@ -1109,6 +1116,29 @@ local function notify(title, content, dur)
     end)
 end
 
+-- Gerbang ForeignCall (v0.1.1): anti-cheat Suntopia mendeteksi
+-- pemanggilan fungsi game dari thread executor (terbukti
+-- ForeignCall:Net.tile saat place). Semua jalur aksi yang memanggil
+-- fungsi game menolak di sini SEBELUM memanggil, sampai ada jalur
+-- input sungguhan. Notifikasi di-throttle per jalur.
+function St.foreign(what)
+    local now = os.clock()
+    if now - (St.gateAt[what] or -99) >= 15 then
+        St.gateAt[what] = now
+        notify("AmbaSun", what .. " " .. St.foreignMsg, 5)
+        warn("[AmbaSun] " .. what .. " " .. St.foreignMsg)
+    end
+    return false
+end
+
+-- Safe-boot: start fitur selama fase boot (config/WindUI memulihkan
+-- toggle ON) ditolak; user menyalakan manual sesudah window jadi.
+function St.bootGate(name)
+    if not St.boot then return false end
+    warn("[AmbaSun] safe-boot: " .. name .. " tidak auto-nyala saat execute")
+    return true
+end
+
 ---------------------------------------------------------------------
 -- CONFIG: simpan & muat pengaturan otomatis
 ---------------------------------------------------------------------
@@ -1154,13 +1184,19 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
 
     -- Daftarkan tabel pengaturan. Nilai dari file langsung dipasang
     -- (kecuali key di 'later', dipasang sendiri setelah terhubung ke game).
+    -- Safe-boot: toggle aksi dari config TIDAK dipasang saat execute,
+    -- walau tersimpan ON (penyebab kick loop v0.1.0). Pengaturan lain
+    -- tetap dimuat; user menyalakan fitur manual sesudah window jadi.
+    local BOOT_OFF = { On = true, Quest = true, Redeem = true, Auto = true,
+        TrashOn = true, LockOn = true, AutoCollect = true }
     function Config.add(name, tbl, keys, later)
         table.insert(Config.List, { name = name, tbl = tbl, keys = keys })
         local saved = Config.Data[name]
         if type(saved) ~= "table" then return end
         for _, k in ipairs(keys) do
             local v, cur = saved[k], tbl[k]
-            if v ~= nil and not (later and later[k]) and (cur == nil or type(v) == type(cur)) then
+            if v ~= nil and not BOOT_OFF[k] and not (later and later[k])
+                and (cur == nil or type(v) == type(cur)) then
                 tbl[k] = v
             end
         end
@@ -1782,6 +1818,7 @@ end
 -- AKSI DASAR: place & pukul
 ---------------------------------------------------------------------
 local function sendSetTile(layer, x, y, id)
+    if true then return St.foreign("Place/break tile") end
     if id ~= 0 and State.Visual and Anim.place then Anim.place(x, y, id) end
     if Refs.SetTile then
         local ok, err = pcall(Refs.SetTile, layer, x, y, id, false, false)
@@ -1805,6 +1842,7 @@ local function sendSetTile(layer, x, y, id)
 end
 
 local function sendHitFx(x, y)
+    if true then return St.foreign("Efek pukul") end
     if NetOk and type(Net) == "table" and Net.act then
         pcall(Net.act.send, { x = x + 0.5, y = y + 0.5 })
     end
@@ -1886,6 +1924,7 @@ local function tryBreak(x, y, includeBg)
         PlacedAt[key] = nil
     end
 
+    if true then St.foreign("Pukul tile") return nil end
     if Refs.Punch then
         local ok, err = pcall(Refs.Punch, x, y, State.MutePunch or nil, nil)
         if not ok then
@@ -2132,6 +2171,7 @@ function Drops.applyTaken(d, left)
 end
 
 local function takeDrop(d)
+    if true then return St.foreign("Ambil drop") end
     local worldTake = Refs.World and rawget(Refs.World, "takeDrop")
     if type(worldTake) ~= "function" and not TakeDropRemote then return false end
     if d.taking or d.pending or d.display or (d.n or 0) <= 0 then return false end
@@ -2534,6 +2574,7 @@ end
 
 -- Kabarkan gerakan Rayman ke server (paket yang sama dengan game saat pukulan Rayman)
 local function raymanAct(dir)
+    if true then return St.foreign("Pukulan Rayman") end
     local ok, s = pcall(Refs.State)
     if not ok or type(s) ~= "table" or not s.x then return end
     if NetOk and type(Net) == "table" and Net.act then
@@ -2721,6 +2762,7 @@ local stopClear, stopFarmer
 
 local function startFarm()
     if State.Running then return end
+    if St.bootGate("Auto Farm") then return end
     local err = validate()
     if err then
         stopFarm(err)
@@ -4382,6 +4424,7 @@ end
 
 local function startClear()
     if Clear.Running then return end
+    if St.bootGate("Auto Clear") then return end
     local err = checkAutoStart()
     if err then
         notify("Auto Clear", err, 4)
@@ -5414,6 +5457,7 @@ end
 
 local function startFarmer()
     if Farmer.Running then return end
+    if St.bootGate("Farmer") then return end
     local err = checkAutoStart()
     if not err and not Farmer.Harvest and not Farmer.Plant then
         err = "Aktifkan Auto Harvest atau Auto Plant"
@@ -5491,6 +5535,7 @@ local function spliceOnce(x, y)
     local w = Refs.World
     local f = w and rawget(w, "spliceSeed")
     if type(f) ~= "function" then return false, "fungsi splice game tidak ketemu" end
+    if true then St.foreign("Splice") return false, St.foreignMsg end
     local ok, made = pcall(f, x, y, Splice.B)
     if ok and made and ItemDB[made] then
         pcall(function() Refs.Inv:remove(Splice.B, 1) end)
@@ -6093,6 +6138,7 @@ end
 -- Drop pakai fungsi drop game (item jatuh di depan karakter)
 -- noFlip: jangan balik hadap kalau gagal (mode tile jatuhnya drop: hadap sudah dikunci ke tile target)
 local function dropItems(id, n, live, noFlip)
+    if true then St.foreign("Drop item") return 0, St.foreignMsg end
     local hud = Refs.Hud
     local f = hud and rawget(hud, "onDrop")
     if type(f) ~= "function" then return 0, "fungsi drop game tidak ketemu" end
@@ -6617,6 +6663,7 @@ end
 
 function Pabrik.start()
     if Pabrik.Running then return end
+    if St.bootGate("Pabrik") then return end
     local err
     local block = blockOfSeed(Pabrik.SeedId)
     if not Refs.World then
@@ -6801,6 +6848,7 @@ function Vend.labels(machines)
 end
 
 function Vend.call(...)
+    if true then return St.foreign("Vending") end
     local w = Refs.World
     local f = w and rawget(w, "vendCall")
     if type(f) ~= "function" then return false end
@@ -7314,6 +7362,7 @@ end
 
 function Vend.start()
     if Vend.Running then return end
+    if St.bootGate("Vending") then return end
     local err
     if not Refs.World then
         err = "Data world belum ketemu. Tekan 'Hubungkan ke game'"
@@ -8266,6 +8315,7 @@ end
 
 function Build.start()
     if Build.Running then return end
+    if St.bootGate("Bangun Lahan") then return end
     local err
     local it = Build.BlockId and ItemDB[Build.BlockId]
     if not Refs.World then
@@ -8915,7 +8965,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "AmbaSun",
     Icon = "sprout",
-    Author = "ST v0.1.0 | Port AmbaHub hook-free",
+    Author = "ST v0.1.1 | Safe-boot + gerbang ForeignCall",
     Folder = "KzoyzSun",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",
@@ -9467,6 +9517,7 @@ safe(function()
         Desc = "Kirim pesan bergantian sesuai urutan",
         Value = false,
         Callback = function(on)
+            if on and St.bootGate("Auto Chat") then on = false end
             Spam.On = on
             if on then
                 if #Spam.Texts == 0 then notify("Auto Chat", "Isi daftar pesan dulu (tekan Enter setelah mengetik)", 4) end
@@ -9756,7 +9807,8 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
             end
             return not pickerShown()
         end
-        if fireButton(back) and gone() then return true end
+        -- fire sinyal DITAHAN di Suntopia (ForeignCall); klik virtual
+        -- VIM saja, sama seperti jari.
         if clickButton(back, false) and gone() then return true end
         if clickButton(back, true) and gone() then return true end
         return not pickerShown()
@@ -9788,6 +9840,7 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
     -- Verifikasi keluar: terdeteksi di lobby ATAU data world berubah.
     -- return: ok (salah satu cara berhasil dijalankan), terverifikasiKeluar
     local function leaveWorld()
+        if true then St.foreign("Keluar world") return false, false end
         local w = Refs.World
         local fg0 = w and rawget(w, "fg")
         local name0 = worldName()
@@ -9947,13 +10000,7 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
         for _, h in ipairs(hits) do add(h) end
         local name0 = worldName()
         snap("awal")
-        local cb = Refs.Menu and rawget(Refs.Menu, "callbacks")
-        if type(cb) == "table" and type(rawget(cb, "leave")) == "function" then
-            local ok, err = pcall(rawget(cb, "leave"))
-            add("callbacks.leave -> ok=" .. tostring(ok) .. (ok and "" or (" err=" .. tostring(err))))
-            task.wait(1.5)
-            snap("sesudah callbacks.leave")
-        end
+        add("callbacks.leave: DITAHAN di Suntopia (ForeignCall), tidak dipanggil")
         -- catat semua teks GUI: deteksi picker buta padahal layar picker
         -- tampil (laporan user 12 Des, PlaceVersion 602), jadi tulisan
         -- aslinya harus kelihatan di laporan ini
@@ -10006,28 +10053,13 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
             end
             add("total teks unik tercatat: " .. count)
         end
-        local pt = pickerTable()
-        if pt then
-            local ok, err = pcall(rawget(pt, "openPicker"))
-            add("openPicker (tabel saudara) -> ok=" .. tostring(ok) .. (ok and "" or (" err=" .. tostring(err))))
-            task.wait(1.5)
-            snap("sesudah picker")
-        end
-        local w = Refs.World
-        if w and type(rawget(w, "call")) == "function" then
-            local ok, err = pcall(w.call, "LeaveWorld")
-            add("World.call LeaveWorld -> ok=" .. tostring(ok) .. (ok and "" or (" err=" .. tostring(err))))
-            task.wait(1.5)
-            snap("sesudah LeaveWorld")
-        end
+        add("openPicker/World.call LeaveWorld: DITAHAN di Suntopia (ForeignCall), tidak dipanggil")
         local back = findBackButton()
         add("tombol Back ketemu: " .. tostring(back ~= nil)
             .. (back and (" [" .. back.ClassName .. "] pos=" .. tostring(back.AbsolutePosition)
                 .. " size=" .. tostring(back.AbsoluteSize)) or ""))
         if back then
-            add("fire sinyal Back -> " .. tostring(fireButton(back)))
-            task.wait(1.5)
-            snap("sesudah fire Back")
+            add("fire sinyal Back: DITAHAN di Suntopia (ForeignCall), tidak di-fire")
             if pickerShown() then
                 add("klik virtual Back -> " .. tostring(clickButton(back, false)))
                 task.wait(1.5)
@@ -10065,6 +10097,7 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
             tried = true
             if pressBack() then return true end
         end
+        if true then St.foreign("Masuk world") return false, St.foreignMsg end
         local cb = Refs.Menu and rawget(Refs.Menu, "callbacks")
         if type(cb) == "table" and type(rawget(cb, "enter")) == "function" then
             tried = true
@@ -10427,6 +10460,7 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
 
     -- Nyalakan / matikan Penjaga
     function Guard.set(on)
+        if on and St.bootGate("Penjaga") then on = false end
         Guard.On = on
         Guard.Token += 1
         Auto.stopWalk()
@@ -10650,6 +10684,7 @@ do (function() -- fungsi sendiri: variabel di dalam tidak ikut batas 200 local
     local function strip(s) return (tostring(s or ""):gsub("`.", "")) end
 
     local function netCall(...)
+        if true then St.foreign("Net.call (quest/beli/redeem)") return false, St.foreignMsg end
         if NetOk and type(Net) == "table" and type(Net.call) == "function" then
             return pcall(Net.call, ...)
         end
@@ -11628,6 +11663,7 @@ do (function()
     }
 
     local function worldCall(...)
+        if true then return St.foreign("World.call (recycle/convert lock)") end
         local w = Refs.World
         local f = w and rawget(w, "call")
         if type(f) ~= "function" then return false end
@@ -11860,7 +11896,8 @@ do (function()
         local w = Refs.World
         local f = w and rawget(w, "spliceSeed")
         if type(f) ~= "function" then return false, "fungsi splice game tidak ketemu" end
-        local ok, made = pcall(f, x, y, Splice.B)
+        if true then St.foreign("Splice") return false, St.foreignMsg end
+    local ok, made = pcall(f, x, y, Splice.B)
         if ok and made and ItemDB[made] then
             pcall(function() Refs.Inv:remove(Splice.B, 1) end)
             if Refs.SetTile then pcall(Refs.SetTile, "fg", x, y, made, true) end -- ganti di layar saja
@@ -11922,6 +11959,7 @@ do (function()
 
     function Splice.start()
         if Splice.Running then return end
+        if St.bootGate("Auto Splice") then return end
         local err
         if not Refs.World then
             err = "Data world belum ketemu. Tekan 'Hubungkan ke game'"
@@ -13046,6 +13084,11 @@ do (function()
 
     -- ===== setelah execute: lanjutkan dari catatan rejoin =====
     function Rejoin.startup(reconnectFn)
+        -- Safe-boot Suntopia: aktivitas tidak dilanjutkan otomatis
+        -- sesudah execute (penyebab kick loop). Catatan pending dibuang.
+        if type(delfile) == "function" then pcall(delfile, PENDING) end
+        Rejoin.Status = "Safe-boot: aktivitas tidak dilanjutkan otomatis"
+        if true then return end
         if not canFile then return end
         local okE, has = pcall(isfile, PENDING)
         if not okE or not has then return end
@@ -13499,14 +13542,10 @@ end)
 safe(function()
     Box.ConnMain:Button({
         Title = "Diagnosa Shop",
-        Desc = "Diagnosa Shop v3: dump inventori + cari tabel outfit + spy BuyItem 45 dtk (beli TIDAK wajib)",
+        Desc = "Diagnosa Shop: dump inventori + cari tabel outfit (spy BuyItem ditahan di Suntopia)",
         Callback = function()
             if State.ShopSpy then
-                notify("Diagnosa Shop", "Spy sedang merekam, tunggu sampai selesai", 3)
-                return
-            end
-            if not (NetOk and type(Net) == "table" and type(Net.call) == "function") then
-                notify("Diagnosa Shop", "Net.call tidak ada: tekan 'Hubungkan ke game' dulu", 4)
+                notify("Diagnosa Shop", "Diagnosa sedang jalan, tunggu sampai selesai", 3)
                 return
             end
             State.ShopSpy = true
@@ -13610,81 +13649,16 @@ safe(function()
                 end
                 add("tabel outfit lengkap ditemukan: " .. found)
             end)
-            -- (3) spy BuyItem serialisasi dalam (isolasi pcall, pola v2)
-            local logged, dropped = 0, 0
-            local function logCall(name, args, deep)
-                if logged >= 80 then
-                    dropped += 1
-                    return
-                end
-                logged += 1
-                local parts = {}
-                for i = 1, args.n do parts[#parts + 1] = deep and deepSer(args[i], 0) or ser(args[i]) end
-                add(("  [%5.1f] %s(%s)"):format(os.clock() - t0, name, table.concat(parts, ", ")))
-            end
-            local function logRes(name, res, deep)
-                if logged > 80 then return end
-                local parts = {}
-                for i = 2, res.n do parts[#parts + 1] = deep and deepSer(res[i], 0) or ser(res[i]) end
-                add("        -> ok " .. table.concat(parts, ", "))
-            end
-            local function wrapCall(orig, name)
-                return function(...)
-                    local args = pack(...)
-                    local deep = args[1] == "BuyItem"
-                    pcall(logCall, name, args, deep) -- log TIDAK BOLEH mengganggu panggilan asli
-                    local res = pack(pcall(orig, unpackFn(args, 1, args.n)))
-                    if res[1] then
-                        pcall(logRes, name, res, deep)
-                        return unpackFn(res, 2, res.n)
-                    end
-                    pcall(function() add("        -> ERR " .. ser(res[2])) end)
-                    error(res[2], 0)
-                end
-            end
-            local origNetCall = Net.call
-            Net.call = wrapCall(origNetCall, "Net.call")
-            local w = Refs.World
-            local origWorldCall = w and rawget(w, "call")
-            if type(origWorldCall) == "function" then
-                rawset(w, "call", wrapCall(origWorldCall, "World.call"))
-            end
-            local gems0 = (Stats.gemsNow and Stats.gemsNow()) or nil
-            local wl0 = invCount(242)
-            add("MULAI SPY: gems=" .. tostring(gems0) .. " | World Lock (242)=" .. wl0)
-            notify("Diagnosa Shop", "Dump state terekam. Spy BuyItem aktif 45 dtk (beli TIDAK wajib)", 5)
-            local lastG, lastW = gems0, wl0
-            task.spawn(function()
-                while State.ShopSpy do
-                    task.wait(0.25)
-                    local g = (Stats.gemsNow and Stats.gemsNow()) or nil
-                    local wl = invCount(242)
-                    if g and lastG and g ~= lastG then
-                        add(("  [%5.1f] GEMS %d -> %d (%+d)"):format(os.clock() - t0, lastG, g, g - lastG))
-                        lastG = g
-                    end
-                    if wl ~= lastW then
-                        add(("  [%5.1f] WORLD LOCK %d -> %d (%+d)"):format(os.clock() - t0, lastW, wl, wl - lastW))
-                        lastW = wl
-                    end
-                end
-            end)
-            task.delay(45, function()
-                Net.call = origNetCall
-                if w and type(origWorldCall) == "function" then rawset(w, "call", origWorldCall) end
-                State.ShopSpy = false
-                local gems1 = (Stats.gemsNow and Stats.gemsNow()) or nil
-                local wl1 = invCount(242)
-                local dg = (gems0 and gems1) and (gems1 - gems0) or nil
-                add(("SELESAI: gems=%s (%s) | World Lock=%d (%+d) | tercatat=%d panggilan%s"):format(
-                    tostring(gems1), dg and ("%+d"):format(dg) or "?", wl1, wl1 - wl0, logged,
-                    dropped > 0 and (", " .. dropped .. " terlewat batas log") or ""))
-                local text = table.concat(L, "\n")
-                print(text)
-                local okc = false
-                if setclipboard then okc = pcall(setclipboard, text) end
-                notify("Diagnosa Shop", okc and "Laporan disalin ke clipboard" or "setclipboard tidak ada, lihat console", 5)
-            end)
+            -- (3) spy BuyItem DIBUANG di Suntopia: memasang wrapper di
+            -- Net.call/World.call adalah hook (anti-cheat). Dump di
+            -- atas read-only dan tetap jalan; laporan langsung selesai.
+            add("spy BuyItem: DITAHAN di Suntopia (anti-cheat hook/ForeignCall)")
+            State.ShopSpy = false
+            local text = table.concat(L, "\n")
+            print(text)
+            local okc = false
+            if setclipboard then okc = pcall(setclipboard, text) end
+            notify("Diagnosa Shop", okc and "Laporan disalin ke clipboard" or "setclipboard tidak ada, lihat console", 5)
         end,
     })
 end)
@@ -14020,6 +13994,29 @@ end)() end
 
 
 ---------------------------------------------------------------------
+-- SAFE-BOOT (v0.1.1): sapu bersih sebelum INIT. Apa pun yang sempat
+-- dinyalakan config/WindUI selama UI dibangun dipaksa mati; sesudah
+-- titik ini user menyalakan fitur manual. Ini memutus kick loop
+-- v0.1.0 (fitur aktif di config -> execute -> aksi -> kick -> ulang).
+---------------------------------------------------------------------
+do
+    State.Running, Clear.Running, Farmer.Running = false, false, false
+    Pabrik.Running, Vend.Running, Build.Running, Splice.Running = false, false, false, false
+    Spam.On, Guard.On, Rejoin.On, Hook.On = false, false, false, false
+    Bonus.Quest, Bonus.Redeem, Scan.Auto = false, false, false
+    Bag.TrashOn, Bag.LockOn, Pabrik.WL.On = false, false, false
+    State.AutoCollect = false
+    if UI.AutoConn then UI.AutoConn.On = false end
+    AutoInput.active = false
+    AutoInput.left, AutoInput.right, AutoInput.jump, AutoInput.down = false, false, false, false
+    for _, t in ipairs({ UI.FarmToggle, UI.ClearToggle, UI.FarmerToggle, UI.SpamToggle,
+        UI.GuardToggle, UI.SpliceToggle, UI.BuildToggle, UI.VendToggle, UI.PabrikToggle }) do
+        if t then task.defer(function() pcall(function() t:Set(false) end) end) end
+    end
+    St.boot = false
+end
+
+---------------------------------------------------------------------
 -- INIT
 ---------------------------------------------------------------------
 -- Thread pekerjaan UI: dibuat di sini (sama seperti thread status yang terbukti bisa mengubah UI).
@@ -14038,12 +14035,8 @@ task.spawn(function()
     UI.AutoConn.Busy = true
     pcall(reconnect, "AmbaSun")
     UI.AutoConn.Busy = false
-    -- Penjaga dari config dinyalakan setelah data pemain ketemu
-    -- (supaya pemain yang sudah ada dicatat dulu)
-    if Config.saved("Penjaga", "On") == true and alive() then
-        if UI.GuardToggle then pcall(function() UI.GuardToggle:Set(true) end) end
-        if not Guard.On then Guard.set(true) end
-    end
+    -- Safe-boot: Penjaga TIDAK auto-nyala dari config; user menyalakan
+    -- manual sesudah window jadi (kick loop v0.1.0 tidak boleh keulang).
     Config.start()
     -- habis rejoin server: lanjutkan aktivitas sebelumnya
     Rejoin.startup(reconnect)
