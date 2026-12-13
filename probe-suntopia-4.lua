@@ -218,37 +218,58 @@ local rel = center - tiles.AbsolutePosition
 local ptx, pty = rel.X / ts, rel.Y / ts
 add("  posisi tile karakter: " .. string.format("%.2f, %.2f", ptx, pty)
     .. " | ukuran tile px=" .. string.format("%.1f", ts))
-local targetX = math.floor(ptx) + 1
-local targetY = math.floor(pty)
-add("  tile target (kanan karakter): " .. tostring(targetX)
-    .. ", " .. tostring(targetY))
-local clickPos = tiles.AbsolutePosition
-    + Vector2.new((targetX + 0.5) * ts, (targetY + 0.5) * ts)
+local function tileScreen(tx, ty)
+    return tiles.AbsolutePosition
+        + Vector2.new((tx + 0.5) * ts, (ty + 0.5) * ts)
+end
 local insetY = 0
 local okI, inset = pcall(function()
     return game:GetService("GuiService"):GetGuiInset()
 end)
 if okI and inset then insetY = inset.Y end
-add("  koordinat klik layar: " .. string.format("%.0f, %.0f",
-    clickPos.X, clickPos.Y + insetY) .. " (insetY=" .. tostring(insetY) .. ")")
-
 local okV, vim = pcall(function() return game:GetService("VirtualInputManager") end)
 add("  VirtualInputManager: " .. (okV and vim and "ADA" or "TIDAK"))
 if not (okV and vim) then
     add("=== SELESAI (berhenti: VIM tidak ada) ===")
     return
 end
-local ok1 = pcall(function()
-    vim:SendMouseButtonEvent(clickPos.X, clickPos.Y + insetY, 0, true, game, 1)
-end)
-task.wait(0.12)
-local ok2 = pcall(function()
-    vim:SendMouseButtonEvent(clickPos.X, clickPos.Y + insetY, 0, false, game, 1)
-end)
-add("  klik terkirim: tekan=" .. tostring(ok1) .. " lepas=" .. tostring(ok2))
-task.wait(0.5)
+local baseX, baseY = math.floor(ptx), math.floor(pty)
+-- Tiga varian, tiga tile beda, jeda antar klik supaya kelihatan
+-- varian mana yang memasang block. v1 (mouse+inset saja) tidak
+-- memasang apa pun di tes user 13 Des.
+local variants = {
+    { name = "1 MOUSE+inset tile kanan", tx = baseX + 1, ty = baseY,
+      fn = function(pos)
+          local a = pcall(function() vim:SendMouseButtonEvent(pos.X, pos.Y + insetY, 0, true, game, 1) end)
+          task.wait(0.12)
+          local b = pcall(function() vim:SendMouseButtonEvent(pos.X, pos.Y + insetY, 0, false, game, 1) end)
+          return a and b
+      end },
+    { name = "2 SENTUH tile kiri", tx = baseX - 1, ty = baseY,
+      fn = function(pos)
+          local a = pcall(function() vim:SendTouchEvent(1, 0, pos.X, pos.Y + insetY) end)
+          task.wait(0.12)
+          local b = pcall(function() vim:SendTouchEvent(1, 2, pos.X, pos.Y + insetY) end)
+          return a and b
+      end },
+    { name = "3 MOUSE tanpa inset tile atas-kanan", tx = baseX + 1, ty = baseY - 1,
+      fn = function(pos)
+          local a = pcall(function() vim:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1) end)
+          task.wait(0.12)
+          local b = pcall(function() vim:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1) end)
+          return a and b
+      end },
+}
+for _, v in ipairs(variants) do
+    local pos = tileScreen(v.tx, v.ty)
+    add("  " .. v.name .. " target=" .. tostring(v.tx) .. "," .. tostring(v.ty)
+        .. " layar=" .. string.format("%.0f,%.0f", pos.X, pos.Y))
+    local ok = v.fn(pos)
+    add("    terkirim=" .. tostring(ok) .. " -- lihat layar, block muncul?")
+    task.wait(1.5)
+end
 add("")
-add("CEK DI LAYAR: block terpasang di kanan karakter? Kena kick?")
+add("CEK DI LAYAR: block terpasang di tile mana (kanan/kiri/atas-kanan)? Kena kick?")
 add("  - Terpasang + tidak kick = jalur place input TERBUKTI.")
 add("  - Tidak terpasang = koordinat/jalur klik perlu dibetulkan")
 add("    (coba berikutnya: sentuh, bukan mouse).")
