@@ -195,15 +195,37 @@ do
 end
 
 add("")
+add("--- E. JALUR SALIN LAPORAN ---")
+add("  setclipboard=" .. type(setclipboard)
+    .. " toclipboard=" .. type(toclipboard)
+    .. " writefile=" .. type(writefile))
+
+add("")
 add("=== SELESAI PROBE SUNTOPIA-2 ===")
 add("Tempel SELURUH hasil ini ke chat (tombol SALIN di panel).")
 
 --------------------------------------------------------------------
 local text = table.concat(P.lines, "\n")
-pcall(function()
-    if type(setclipboard) == "function" then setclipboard(text)
-    elseif type(toclipboard) == "function" then toclipboard(text) end
-end)
+-- Salin dengan status jujur: v1 selalu menulis TERSALIN walau fungsi
+-- clipboard tidak ada/gagal, dan kotaknya tidak bisa diseleksi manual.
+-- Sekarang: coba setclipboard -> toclipboard -> writefile sunprobe2.txt,
+-- dan panel menunjukkan jalur mana yang benar-benar jalan.
+function P.tryCopy()
+    if type(setclipboard) == "function" then
+        local ok = pcall(setclipboard, text)
+        if ok then return true, "setclipboard" end
+    end
+    if type(toclipboard) == "function" then
+        local ok = pcall(toclipboard, text)
+        if ok then return true, "toclipboard" end
+    end
+    if type(writefile) == "function" then
+        local ok = pcall(writefile, "sunprobe2.txt", text)
+        if ok then return true, "file sunprobe2.txt" end
+    end
+    return false, "semua jalur salin gagal"
+end
+P.copyOk, P.copyVia = P.tryCopy()
 pcall(function()
     local gui = Instance.new("ScreenGui")
     gui.Name = "SunProbe2"
@@ -228,6 +250,21 @@ pcall(function()
     title.TextSize = 16
     title.Text = "  PROBE SUNTOPIA-2"
     title.Parent = frame
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, -12, 0, 22)
+    status.Position = UDim2.new(0, 6, 0, 34)
+    status.BackgroundTransparency = 1
+    status.TextColor3 = P.copyOk and Color3.fromRGB(140, 255, 140)
+        or Color3.fromRGB(255, 140, 140)
+    status.TextXAlignment = Enum.TextXAlignment.Left
+    status.Font = Enum.Font.Code
+    status.TextSize = 13
+    status.Text = (P.copyOk and ("Tersalin via " .. P.copyVia)
+        or "SALIN GAGAL: " .. P.copyVia)
+        .. " | " .. tostring(#text) .. " karakter"
+        .. " | atau tahan teks di bawah buat salin manual"
+    status.Parent = frame
+    P.statusLabel = status
     local copyBtn = Instance.new("TextButton")
     copyBtn.Size = UDim2.new(0, 80, 0, 30)
     copyBtn.Position = UDim2.new(1, -166, 0, 2)
@@ -238,11 +275,16 @@ pcall(function()
     copyBtn.Text = "SALIN"
     copyBtn.Parent = frame
     copyBtn.MouseButton1Click:Connect(function()
-        pcall(function()
-            if type(setclipboard) == "function" then setclipboard(text)
-            elseif type(toclipboard) == "function" then toclipboard(text) end
-        end)
-        copyBtn.Text = "TERSALIN"
+        local ok, via = P.tryCopy()
+        copyBtn.Text = ok and "TERSALIN" or "GAGAL"
+        if P.statusLabel then
+            P.statusLabel.TextColor3 = ok and Color3.fromRGB(140, 255, 140)
+                or Color3.fromRGB(255, 140, 140)
+            P.statusLabel.Text = (ok and ("Tersalin via " .. via)
+                or "SALIN GAGAL: " .. via)
+                .. " | " .. tostring(#text) .. " karakter"
+                .. " | atau tahan teks di bawah buat salin manual"
+        end
     end)
     local closeBtn = Instance.new("TextButton")
     closeBtn.Size = UDim2.new(0, 80, 0, 30)
@@ -255,8 +297,8 @@ pcall(function()
     closeBtn.Parent = frame
     closeBtn.MouseButton1Click:Connect(function() gui:Destroy() end)
     local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -12, 1, -46)
-    box.Position = UDim2.new(0, 6, 0, 40)
+    box.Size = UDim2.new(1, -12, 1, -68)
+    box.Position = UDim2.new(0, 6, 0, 58)
     box.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
     box.TextColor3 = Color3.fromRGB(220, 220, 220)
     box.Font = Enum.Font.Code
@@ -265,7 +307,9 @@ pcall(function()
     box.TextYAlignment = Enum.TextYAlignment.Top
     box.MultiLine = true
     box.ClearTextOnFocus = false
-    box.TextEditable = false
+    -- Editable supaya bisa ditahan/diseleksi manual kalau clipboard
+    -- executor tidak jalan (v1 false = tidak ada jalan manual sama sekali).
+    box.TextEditable = true
     box.Text = text
     box.Parent = frame
 end)
