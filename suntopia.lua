@@ -1,4 +1,4 @@
--- AmbaSun ST v0.1.1 | Port AmbaHub hook-free + safe-boot untuk Suntopia
+-- AmbaSun ST v0.2.0 | Mesin aksi klik untuk Suntopia
 -- HOOK-FREE TOTAL: tidak mengganti fungsi game apa pun (anti-cheat
 -- Suntopia mendeteksi Hook:Keybind.isDown). Gerak via
 -- VirtualInputManager SendKeyEvent A/D/W/S (terbukti probe-3).
@@ -6,8 +6,11 @@
 -- animasi tangan (setupvalue) -- semua menolak dengan pesan.
 -- v0.1.1: anti-cheat juga mendeteksi ForeignCall (memanggil fungsi
 -- game dari thread executor, terbukti ForeignCall:Net.tile saat
--- place). Semua aksi yang memanggil fungsi game DITAHAN sampai ada
--- jalur input; safe-boot: fitur tidak auto-nyala saat execute.
+-- place). Safe-boot: fitur tidak auto-nyala saat execute.
+-- v0.2.0: place/punch lewat klik tile sungguhan tanpa GuiInset
+-- (terbukti probe-4 v3), hasil diverifikasi dari grid. Jalur
+-- ForeignCall lain (drop/splice/vend/netCall/leave/enter) tetap
+-- digerbang.
 -- DRAF LOKAL, belum push, belum tes in-game.
 
 local G = (getgenv and getgenv()) or _G
@@ -1817,28 +1820,234 @@ end
 ---------------------------------------------------------------------
 -- AKSI DASAR: place & pukul
 ---------------------------------------------------------------------
-local function sendSetTile(layer, x, y, id)
-    if true then return St.foreign("Place/break tile") end
-    if id ~= 0 and State.Visual and Anim.place then Anim.place(x, y, id) end
-    if Refs.SetTile then
-        local ok, err = pcall(Refs.SetTile, layer, x, y, id, false, false)
-        if ok then return true end
-        warn("[AmbaSun] setTile game gagal, pakai remote langsung: " .. tostring(err))
+---------------------------------------------------------------------
+-- MESIN AKSI KLIK (v0.2.0): place/punch lewat input sungguhan.
+-- Terbukti probe-4 v3 (13 Des 2026): SendMouseButtonEvent di
+-- koordinat AbsolutePosition tile TANPA GuiInset memasang Wood
+-- Block tanpa kick; mouse+inset dan sentuh tidak memasang.
+-- Handler game sendiri yang memanggil Net.tile, bukan kita.
+-- Hasil aksi SELALU diverifikasi dari grid Refs.World, tidak
+-- diasumsikan terkirim (bug v0.1.1: farm menghitung Place 49
+-- walau aksi ditahan gerbang).
+---------------------------------------------------------------------
+St.lastClickAt = 0
+St.selSlot = nil     -- slot quickbar yang terakhir terbukti terpilih
+St.slotOf = {}       -- id item -> slot quickbar yang terbukti
+St.winRects = {}     -- rect GUI executor (window AmbaSun) penelan klik
+St.winScanAt = -99
+
+function St.note(key, msg)
+    local now = os.clock()
+    if now - (St.gateAt[key] or -99) >= 15 then
+        St.gateAt[key] = now
+        notify("AmbaSun", msg, 5)
+        warn("[AmbaSun] " .. msg)
     end
-    if NetOk and type(Net) == "table" and type(Net.tile) == "table" then
-        -- sama seperti game: layer 1 = fg, 2 = bg
-        local ok = pcall(Net.tile.send, {
-            layer = (layer == "bg") and 2 or 1, x = x, y = y, id = id, flip = false,
-        })
-        if not ok then return false end
-    elseif SetTileRemote then
-        SetTileRemote:FireServer(layer, x, y, id, false)
-    else
+end
+
+function St.selectedId()
+    if not Refs.Inv then return nil end
+    local id
+    pcall(function() id = tonumber(Refs.Inv.selected) end)
+    return id
+end
+
+function St.tapKey(code)
+    if not St.vim then return false end
+    local a = pcall(function() St.vim:SendKeyEvent(true, code, false, game) end)
+    task.wait(0.06)
+    local b = pcall(function() St.vim:SendKeyEvent(false, code, false, game) end)
+    return a and b
+end
+
+-- Rect GUI executor yang bisa menelan klik tile (window AmbaSun,
+-- popup, tombol buka). Window TIDAK disembunyikan otomatis (API
+-- WindUI tidak pasti, user bisa terkunci di luar); klik yang
+-- tertutup window DITOLAK + user diminta minimize. Scan di-cache
+-- 2 detik supaya tidak berat di loop farm.
+function St.scanWindowRects()
+    local rects = {}
+    local roots = {}
+    local okH, hui = pcall(function() return gethui and gethui() end)
+    if okH and hui then roots[#roots + 1] = hui end
+    -- ScreenGui di PlayerGui selain GUI game = GUI executor
+    local gameGuis = { GameGui = true, InventoryGui = true, MobileGui = true,
+        MenuGui = true, ChatGui = true }
+    for _, g in ipairs(PlayerGui:GetChildren()) do
+        if g:IsA("ScreenGui") and not gameGuis[g.Name] then
+            roots[#roots + 1] = g
+        end
+    end
+    for _, root in ipairs(roots) do
+        local ok, desc = pcall(function() return root:GetDescendants() end)
+        if ok then
+            for _, d in ipairs(desc) do
+                if d:IsA("GuiObject") and d.Visible
+                    and d.AbsoluteSize.X > 0 and d.AbsoluteSize.Y > 0 then
+                    rects[#rects + 1] = {
+                        x = d.AbsolutePosition.X, y = d.AbsolutePosition.Y,
+                        w = d.AbsoluteSize.X, h = d.AbsoluteSize.Y,
+                        name = d.Name,
+                    }
+                end
+            end
+        end
+    end
+    St.winRects = rects
+    St.winScanAt = os.clock()
+end
+
+function St.pointBlocked(pos)
+    if os.clock() - St.winScanAt > 2 then St.scanWindowRects() end
+    for _, r in ipairs(St.winRects) do
+        if pos.X >= r.x and pos.X <= r.x + r.w
+            and pos.Y >= r.y and pos.Y <= r.y + r.h then
+            return r.name
+        end
+    end
+    return nil
+end
+
+-- Satu klik mouse sungguhan TANPA GuiInset (terbukti probe-4).
+-- Rate limit: minimal 0,18 dtk antar klik, di atas jeda PlaceMs/
+-- BreakMs pemanggil. Return false kalau tertutup window / VIM mati.
+function St.clickPoint(pos, what)
+    if not St.vim then
+        St.note("vim", "VirtualInputManager tidak tersedia, aksi klik tidak bisa")
         return false
     end
-    local grid = Refs.World and Refs.World[layer]
-    if grid and grid[y] then grid[y][x] = id end
-    return true
+    local blocked = St.pointBlocked(pos)
+    if blocked then
+        St.note("window", what .. " tertutup window AmbaSun - minimize dulu")
+        State.LastAction = what .. " tertutup window, minimize dulu"
+        return false
+    end
+    local gap = 0.18 - (os.clock() - St.lastClickAt)
+    if gap > 0 then task.wait(gap) end
+    local a = pcall(function()
+        St.vim:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 1)
+    end)
+    task.wait(0.08)
+    local b = pcall(function()
+        St.vim:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
+    end)
+    St.lastClickAt = os.clock()
+    return a and b
+end
+
+function St.tilePoint(x, y)
+    local v = getView()
+    if not v then return nil end
+    return v.tiles.AbsolutePosition + Vector2.new(
+        (x - State.CalibX + 0.5) * v.ts,
+        (y - State.CalibY + 0.5) * v.ts)
+end
+
+function St.quickbarButtons()
+    local inv = PlayerGui:FindFirstChild("InventoryGui")
+    local holder = inv and inv:FindFirstChild("Holder")
+    local bar = holder and holder:FindFirstChild("Quickbar")
+    if not bar then return {} end
+    local btns = {}
+    for _, d in ipairs(bar:GetChildren()) do
+        if d:IsA("GuiButton") and d.Visible then btns[#btns + 1] = d end
+    end
+    table.sort(btns, function(a, b)
+        return a.AbsolutePosition.X < b.AbsolutePosition.X
+    end)
+    return btns
+end
+
+-- Pilih item id lewat input: tombol slot One-Four dulu, lalu klik
+-- slot quickbar. Terbukti hanya kalau Refs.Inv.selected == id.
+St.slotCodes = { Enum.KeyCode.One, Enum.KeyCode.Two,
+    Enum.KeyCode.Three, Enum.KeyCode.Four }
+function St.selectItem(id)
+    if St.selectedId() == id then return true end
+    local order = {}
+    if St.slotOf[id] then order[#order + 1] = St.slotOf[id] end
+    for i = 1, 4 do
+        if i ~= St.slotOf[id] then order[#order + 1] = i end
+    end
+    for _, i in ipairs(order) do
+        St.tapKey(St.slotCodes[i])
+        task.wait(0.09)
+        if St.selectedId() == id then
+            St.slotOf[id], St.selSlot = i, i
+            return true
+        end
+    end
+    local btns = St.quickbarButtons()
+    for i, btn in ipairs(btns) do
+        local pos = btn.AbsolutePosition + btn.AbsoluteSize / 2
+        if St.clickPoint(pos, "Pilih item") then
+            task.wait(0.09)
+            if St.selectedId() == id then
+                St.slotOf[id], St.selSlot = i, i
+                return true
+            end
+        end
+    end
+    St.note("quickbar", itemName(id)
+        .. " tidak ada di quickbar - taruh di slot 1-4 dulu")
+    State.LastAction = itemName(id) .. " tidak ada di quickbar"
+    return false
+end
+
+-- Tangan kosong: selected nil/0. Coba tekan ulang slot terpilih
+-- (deselect), lalu tiap slot dua kali. Gagal = tidak punch.
+function St.selectFist()
+    local sel = St.selectedId()
+    if sel == nil or sel == 0 then return true end
+    if St.selSlot then
+        St.tapKey(St.slotCodes[St.selSlot])
+        task.wait(0.09)
+        sel = St.selectedId()
+        if sel == nil or sel == 0 then return true end
+    end
+    for i = 1, 4 do
+        St.tapKey(St.slotCodes[i])
+        task.wait(0.09)
+        sel = St.selectedId()
+        if sel == nil or sel == 0 then St.selSlot = i return true end
+        St.tapKey(St.slotCodes[i])
+        task.wait(0.09)
+        sel = St.selectedId()
+        if sel == nil or sel == 0 then St.selSlot = i return true end
+    end
+    St.note("fist", "Tangan kosong tidak bisa dipastikan, punch ditahan")
+    State.LastAction = "Tangan kosong tidak terpilih, punch ditahan"
+    return false
+end
+
+function St.waitTile(layer, x, y, want, timeout)
+    local t0 = os.clock()
+    while os.clock() - t0 < timeout do
+        if tileAt(layer, x, y) == want then return true end
+        task.wait(0.05)
+    end
+    return tileAt(layer, x, y) == want
+end
+
+local function sendSetTile(layer, x, y, id)
+    -- Hanya place fg id~=0 yang terbukti lewat klik (probe-4).
+    -- bg / hapus (id=0) belum terbukti: tetap digerbang.
+    if layer ~= "fg" or id == 0 then
+        return St.foreign("Place " .. tostring(layer) .. "/hapus tile")
+    end
+    if tileAt(layer, x, y) == id then return true end
+    if not St.selectItem(id) then return false end
+    local pos = St.tilePoint(x, y)
+    if not pos then
+        State.LastAction = "Place gagal: view tile tidak ketemu"
+        return false
+    end
+    if not St.clickPoint(pos, "Place tile") then return false end
+    if St.waitTile(layer, x, y, id, 0.7) then return true end
+    State.LastAction = "Place " .. itemName(id) .. " (" .. x .. "," .. y
+        .. ") klik tidak terbukti berubah"
+    St.note("placefail", "Place klik tidak terbukti - cek quickbar/jangkauan/window")
+    return false
 end
 
 local function sendHitFx(x, y)
@@ -1881,8 +2090,7 @@ local function tryPlace(x, y)
     if not (cur == 0 and (layer == "bg" or fg == 0)) then return nil end
     if invCount(sel) <= 0 then return "habis" end
 
-    sendSetTile(layer, x, y, sel)
-    if Refs.Inv then pcall(function() Refs.Inv:remove(sel, 1) end) end
+    if not sendSetTile(layer, x, y, sel) then return nil end
     local key = x .. "," .. y
     HitCount[key] = nil
     PlacedAt[key] = os.clock()
@@ -1915,6 +2123,8 @@ local function tryBreak(x, y, includeBg)
         layer, id = "bg", bg
     end
     if not layer or not canBreak(id) then return nil end
+    -- Punch background belum terbukti lewat klik: tetap digerbang.
+    if layer == "bg" then St.foreign("Pukul background") return nil end
 
     -- tunggu sebentar kalau tile baru di-place
     local t = PlacedAt[key]
@@ -1924,43 +2134,37 @@ local function tryBreak(x, y, includeBg)
         PlacedAt[key] = nil
     end
 
-    if true then St.foreign("Pukul tile") return nil end
-    if Refs.Punch then
-        local ok, err = pcall(Refs.Punch, x, y, State.MutePunch or nil, nil)
-        if not ok then
-            State.LastAction = "Error pukul: " .. tostring(err)
-            return nil
-        end
-        if State.Visual then Anim.swing(x, y, "punch") end
-        if tileAt(layer, x, y) ~= id then
-            Drops.brokeAt[key] = os.clock()
-            State.Broken += 1
-            State.LastAction = "Break " .. itemName(id) .. " (" .. x .. "," .. y .. ")"
-            return "broke"
-        end
-        State.LastAction = "Pukul " .. itemName(id) .. " (" .. x .. "," .. y .. ")"
-        return "hit"
+    if not St.selectFist() then return nil end
+    local pos = St.tilePoint(x, y)
+    if not pos then
+        State.LastAction = "Pukul gagal: view tile tidak ketemu"
+        return nil
     end
-
-    -- Cadangan: hitung pukulan sendiri
-    local hc = HitCount[key]
-    if not hc or hc.id ~= id or hc.layer ~= layer then
-        hc = { id = id, layer = layer, n = 0 }
-        HitCount[key] = hc
-    end
-    hc.n += 1
-    sendHitFx(x, y)
-    if State.Visual then Anim.swing(x, y, "punch") end
-    local need = hitsNeeded(id)
-    if hc.n >= need then
-        sendSetTile(layer, x, y, 0)
+    if not St.clickPoint(pos, "Pukul tile") then return nil end
+    task.wait(0.12)
+    if tileAt(layer, x, y) ~= id then
         HitCount[key] = nil
         Drops.brokeAt[key] = os.clock()
         State.Broken += 1
         State.LastAction = "Break " .. itemName(id) .. " (" .. x .. "," .. y .. ")"
         return "broke"
     end
-    State.LastAction = "Pukul " .. itemName(id) .. " " .. hc.n .. "/" .. need
+    -- Tile belum berubah: hit dihitung, tapi dibatasi. Lewat batas
+    -- tanpa perubahan = klik tidak terbukti, berhenti jujur.
+    local hc = HitCount[key]
+    if not hc or hc.id ~= id or hc.layer ~= layer then
+        hc = { id = id, layer = layer, n = 0 }
+        HitCount[key] = hc
+    end
+    hc.n += 1
+    if hc.n > hitsNeeded(id) * 3 + 6 then
+        HitCount[key] = nil
+        State.LastAction = "Pukul " .. itemName(id) .. " (" .. x .. "," .. y
+            .. ") klik tidak terbukti menghancurkan"
+        St.note("punchfail", "Punch klik tidak terbukti - cek tangan kosong/jangkauan/window")
+        return nil
+    end
+    State.LastAction = "Pukul " .. itemName(id) .. " " .. hc.n .. "/" .. hitsNeeded(id)
     return "hit"
 end
 
@@ -2992,8 +3196,7 @@ local function placeScaffold(x, y)
     if not id or not placeOk(x, y) then return false end
     local s = playerState()
     if not s or not stateReaches(s, x, y, buildReach() - 0.05) then return false end
-    sendSetTile("fg", x, y, id) -- place lewat fungsi game
-    if Refs.Inv then pcall(function() Refs.Inv:remove(id, 1) end) end
+    if not sendSetTile("fg", x, y, id) then return false end
     Move.Placed += 1
     return true
 end
@@ -4958,8 +5161,7 @@ end
 local function plantSeed(x, y)
     local id = FC.seed
     if not id or invCount(id) <= 0 then return false end
-    sendSetTile("fg", x, y, id)
-    if Refs.Inv then pcall(function() Refs.Inv:remove(id, 1) end) end
+    if not sendSetTile("fg", x, y, id) then return false end
     FC.onPlant()
     FC.status("Tanam " .. itemName(id) .. " (" .. x .. "," .. y .. ")")
     return true
@@ -5552,8 +5754,7 @@ local function spliceTile(t)
     local A = Splice.A
     if fgIdAt(t.x, t.y) == 0 then
         if invCount(A) <= 0 then return false end
-        sendSetTile("fg", t.x, t.y, A)
-        pcall(function() Refs.Inv:remove(A, 1) end)
+        if not sendSetTile("fg", t.x, t.y, A) then return false end
         Splice.Planted += 1
         Splice.Status = ("Tanam %s (%d,%d)"):format(itemName(A), t.x, t.y)
         if not waitAuto(Splice.Ms) then return false end
@@ -7434,8 +7635,7 @@ local function placeBuild(t, s)
         skipTile(Build.Skip, t.idx, 120)
         return false
     end
-    sendSetTile("fg", t.x, t.y, id)
-    pcall(function() Refs.Inv:remove(id, 1) end)
+    if not sendSetTile("fg", t.x, t.y, id) then return false end
     Build.Placed += 1
     Build.Status = ("Pasang %s (%d,%d)"):format(itemName(id), t.x, t.y)
     return true
@@ -8054,9 +8254,9 @@ function Build.bootstrap(o)
         if not o.live() or (invCount(o.block) <= 0 and fgIdAt(spot.x, spot.y) == 0) then break end
         if invCount(o.seed) >= before + want then break end
         if fgIdAt(spot.x, spot.y) == 0 then
-            sendSetTile("fg", spot.x, spot.y, o.block)
-            pcall(function() Refs.Inv:remove(o.block, 1) end)
-            PlacedAt[spot.x .. "," .. spot.y] = os.clock()
+            if sendSetTile("fg", spot.x, spot.y, o.block) then
+                PlacedAt[spot.x .. "," .. spot.y] = os.clock()
+            end
             Build.Status = ("Pasang & pecah %s untuk dapat seed (%d,%d)"):format(itemName(o.block), spot.x, spot.y)
             if not waitAuto(State.PlaceMs) then break end
         end
@@ -8965,7 +9165,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "AmbaSun",
     Icon = "sprout",
-    Author = "ST v0.1.1 | Safe-boot + gerbang ForeignCall",
+    Author = "ST v0.2.0 | Aksi klik + safe-boot",
     Folder = "KzoyzSun",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",
@@ -11926,11 +12126,11 @@ do (function()
                     local fg = tileAt("fg", x, y)
                     -- 1) tanam Seed A
                     if fg == 0 and invCount(A) > 0 and invCount(B) > 0 and Auto.plantSpotOk(x, y, A) then
-                        sendSetTile("fg", x, y, A)
-                        pcall(function() Refs.Inv:remove(A, 1) end)
-                        Splice.Planted += 1
-                        Splice.Status = ("Tanam %s (%d,%d)"):format(itemName(A), x, y)
-                        acted = true
+                        if sendSetTile("fg", x, y, A) then
+                            Splice.Planted += 1
+                            Splice.Status = ("Tanam %s (%d,%d)"):format(itemName(A), x, y)
+                            acted = true
+                        end
                         task.wait(Splice.Ms / 1000)
                         fg = tileAt("fg", x, y)
                     end
