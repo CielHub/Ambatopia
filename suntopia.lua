@@ -1,4 +1,4 @@
--- AmbaSun ST v0.2.1 | Mesin aksi klik, cek window diperbaiki
+-- AmbaSun ST v0.2.2 | Mesin aksi klik, Auto Connect hidup lagi
 -- HOOK-FREE TOTAL: tidak mengganti fungsi game apa pun (anti-cheat
 -- Suntopia mendeteksi Hook:Keybind.isDown). Gerak via
 -- VirtualInputManager SendKeyEvent A/D/W/S (terbukti probe-3).
@@ -9229,7 +9229,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "AmbaSun",
     Icon = "sprout",
-    Author = "ST v0.2.1 | Aksi klik, cek window diperbaiki",
+    Author = "ST v0.2.2 | Aksi klik, Auto Connect hidup lagi",
     Folder = "KzoyzSun",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",
@@ -14270,7 +14270,9 @@ do
     Bonus.Quest, Bonus.Redeem, Scan.Auto = false, false, false
     Bag.TrashOn, Bag.LockOn, Pabrik.WL.On = false, false, false
     State.AutoCollect = false
-    if UI.AutoConn then UI.AutoConn.On = false end
+    -- AutoConn SENGAJA tidak dimatikan safe-boot (v0.2.2): isinya
+    -- hanya scan read-only findRefs, bukan fitur aksi, jadi loop
+    -- retry/reconnect pindah world harus tetap hidup.
     AutoInput.active = false
     AutoInput.left, AutoInput.right, AutoInput.jump, AutoInput.down = false, false, false, false
     for _, t in ipairs({ UI.FarmToggle, UI.ClearToggle, UI.FarmerToggle, UI.SpamToggle,

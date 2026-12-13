@@ -1,4 +1,4 @@
-# Project Suntopia — ST v0.2.1 cek window diperbaiki (draf lokal, 13 Des 2026)
+# Project Suntopia — ST v0.2.2 Auto Connect hidup lagi (draf lokal, 13 Des 2026)
 
 > **Jangan execute AmbaHub/Growtopian mentah di Suntopia** — anti-cheat
 > mendeteksi `Hook:Keybind.isDown` karena script itu mengganti
@@ -93,6 +93,16 @@ hasil probe — mesin Pabrik/Farmer/A* disalin, lapisan sentuh game diganti.
 - [x] 13 Des 2026: `probe-suntopia-6.lua` disiapkan lokal (tabel adminRangeOff/isStaffCached/reachBonus, World finder longgar, dig/hits/reach ItemDB, Hud+pegangan, satu klik tile +5,0 di luar range 2,5; nol mutasi field, belum push/tes).
 - [x] 13 Des 2026: `probe-suntopia-7.lua` disiapkan lokal (satu variabel reachBonus=6 ke semua salinan edItemStats, ukur punchRange/buildRange, satu klik tile +5,0, reachBonus dikembalikan selalu termasuk saat error; belum push/tes).
 - [x] 13 Des 2026: `probe-suntopia-8.lua` read-only disiapkan lokal (cari tabel live reachBonus: fungsi berkonstanta edItemStats + upvalue dalam, Hud mentah, pemilik adminRangeOff/isStaffCached, identitas salinan antar panggilan + sesudah ganti pegangan hitung mundur 8 dtk; nol mutasi/klik, belum push/tes).
+- [x] 13 Des 2026: **ST v0.2.2 draf lokal siap, belum push.**
+      Satu perbaikan: sapuan safe-boot tidak lagi mematikan
+      Auto Connect (baris `UI.AutoConn.On = false` dihapus +
+      komentar; AutoConn hanya scan read-only findRefs, bukan
+      fitur aksi). Label header + Author v0.2.2. Safe-boot fitur
+      aksi, gerbang ForeignCall, mesin klik v0.2.1 utuh.
+      Compile + audit hook bersih, diff vs v0.2.1 hanya 3 titik.
+      Tes: execute -> refs OK tanpa Connect manual; pindah
+      world -> Auto Connect menyambung sendiri; lanjut fase
+      break Auto Farm.
 - [ ] Urutan tes user v0.2.1 (sesudah bahas + gas push):
       1. taruh Dirt di quickbar slot 1-4, minimize window;
       2. Auto Farm Dirt kecil (grid kecil, Place+Break): block
