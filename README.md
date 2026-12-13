@@ -89,6 +89,7 @@ hasil probe — mesin Pabrik/Farmer/A* disalin, lapisan sentuh game diganti.
       dan penolakan menyebut nama GUI penutupnya. Window tidak
       disembunyikan otomatis (root WindUI tidak dipegang; risiko
       mengunci user + flicker).
+- [x] 13 Des 2026: `probe-suntopia-5.lua` read-only disiapkan lokal (dump kandidat celah CELAH-MAP: Hud range/power, fungsi tangan, World/State/outfit/drops/ItemDB; nol mutasi/klik/input, belum push/tes).
 - [ ] Urutan tes user v0.2.1 (sesudah bahas + gas push):
       1. taruh Dirt di quickbar slot 1-4, minimize window;
       2. Auto Farm Dirt kecil (grid kecil, Place+Break): block
