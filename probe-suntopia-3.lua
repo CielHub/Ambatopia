@@ -273,13 +273,24 @@ end
 
 add("")
 add("--- C. MAPPING TOMBOL GERAK ---")
+-- KEYS ternyata ARRAY entri {nama, label, KeyCode} (terbukti laporan
+-- 13 Des: keyRight/D, keyLeft/A, keyJump/W, keyDown/S, keyPunch/Q,
+-- keyBackpack/E, slot One-Four), bukan map nama->kode.
 P.codes = {}
-for _, kn in ipairs({ "keyLeft", "keyRight", "keyJump", "keyDown" }) do
-    local raw = type(wm.KEYS) == "table" and rawget(wm.KEYS, kn) or nil
-    local code = resolveCode(raw)
-    P.codes[kn] = code
-    add("  " .. kn .. ": mentah=" .. tostring(raw) .. " (" .. type(raw)
-        .. ") -> KeyCode=" .. tostring(code))
+P.savedMap = {}
+if type(wm.KEYS) == "table" then
+    for _, entry in ipairs(wm.KEYS) do
+        if type(entry) == "table" and type(entry[1]) == "string" then
+            local code = resolveCode(entry[3])
+            if code then
+                P.codes[entry[1]] = code
+                P.savedMap[entry[1]] = code
+            end
+        end
+    end
+end
+for _, kn in ipairs({ "keyLeft", "keyRight", "keyJump", "keyDown", "keyPunch" }) do
+    add("  " .. kn .. " -> KeyCode=" .. tostring(P.codes[kn]))
 end
 if not P.codes.keyRight then
     add("  keyRight tidak terpetakan dari KEYS, tes gerak DIBATALKAN.")
@@ -314,7 +325,7 @@ end
 local code = P.codes.keyRight
 add("  sebelum: IsKeyDown(" .. tostring(code) .. ")="
     .. tostring(uis:IsKeyDown(code)))
-isDownTry(wm.KEYS, "KEYS")
+isDownTry(P.savedMap, "savedMap")
 isDownTry({}, "{}")
 local pos0 = hrp.Position
 add("  posisi sebelum: " .. string.format("%.2f, %.2f, %.2f", pos0.X, pos0.Y, pos0.Z))
@@ -324,10 +335,10 @@ local okSend, errSend = pcall(function()
     sent = true
     task.wait(0.15)
     duringKey = uis:IsKeyDown(code)
-    local ok, r = pcall(wm.isDown, wm.KEYS, "keyRight")
+    local ok, r = pcall(wm.isDown, P.savedMap, "keyRight")
     duringDown = ok and r == true
     add("  selama ditekan: IsKeyDown=" .. tostring(duringKey)
-        .. " isDown(KEYS,keyRight) ok=" .. tostring(ok)
+        .. " isDown(savedMap,keyRight) ok=" .. tostring(ok)
         .. " hasil=" .. tostring(r))
     task.wait(0.5)
 end)
@@ -348,7 +359,7 @@ local moved = math.sqrt((pos1.X - pos0.X) ^ 2 + (pos1.Z - pos0.Z) ^ 2) > 0.5
 if moved and duringDown then
     add("  VONIS: BERGERAK + isDown game membaca VIM. Jalur hook-free TERBUKTI.")
 elseif moved then
-    add("  VONIS: BERGERAK, tapi isDown(KEYS) tidak terbaca selama ditekan")
+    add("  VONIS: BERGERAK, tapi isDown(savedMap) tidak terbaca selama ditekan")
     add("  (gerak mungkin lewat jalur lain; periksa argumen saved isDown).")
 elseif duringKey or duringDown then
     add("  VONIS: tombol TERBACA game tapi karakter tidak bergerak")
