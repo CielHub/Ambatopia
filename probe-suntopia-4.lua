@@ -180,6 +180,7 @@ pcall(function()
     box.Text = "Memulai..."
     box.Parent = frame
     P.box = box
+    P.gui = gui
 end)
 
 -- Seluruh scan dibungkus pcall: error apa pun tampil di panel,
@@ -260,6 +261,12 @@ local variants = {
           return a and b
       end },
 }
+-- Panel WAJIB disembunyikan sebelum klik: panel 92% layar menelan
+-- kliknya sendiri (terbukti video user 13 Des: klik memfokuskan
+-- TextBox panel sampai keyboard muncul, block tidak terpasang).
+add("  panel disembunyikan, klik dimulai...")
+if P.gui then pcall(function() P.gui.Enabled = false end) end
+task.wait(0.4)
 for _, v in ipairs(variants) do
     local pos = tileScreen(v.tx, v.ty)
     add("  " .. v.name .. " target=" .. tostring(v.tx) .. "," .. tostring(v.ty)
@@ -268,6 +275,8 @@ for _, v in ipairs(variants) do
     add("    terkirim=" .. tostring(ok) .. " -- lihat layar, block muncul?")
     task.wait(1.5)
 end
+if P.gui then pcall(function() P.gui.Enabled = true end) end
+task.wait(0.3)
 add("")
 add("CEK DI LAYAR: block terpasang di tile mana (kanan/kiri/atas-kanan)? Kena kick?")
 add("  - Terpasang + tidak kick = jalur place input TERBUKTI.")
