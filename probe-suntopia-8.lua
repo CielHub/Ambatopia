@@ -1,4 +1,7 @@
--- PROBE SUNTOPIA-8 : CARI TABEL LIVE reachBonus, READ-ONLY
+-- PROBE SUNTOPIA-8 v2 : CARI TABEL LIVE reachBonus, READ-ONLY
+-- v2: getgc mengembalikan daftar berubah/terpotong antar panggilan
+-- (laporan 14 Des: discan 99000 kosong, 76793 ketemu, 42000
+-- kosong), jadi scan diulang sampai Hud+Inv ketemu maks 6x.
 -- Latar: probe-7 reachBonus=6 ke 10 salinan edItemStats getgc
 -- tidak mengubah punchRange (tetap 2.5). Probe ini READ-ONLY
 -- penuh: cari dari mana punchRange membaca reachBonus (fungsi
@@ -90,8 +93,8 @@ pcall(function()
     if not parent then return end
     gui.Parent = parent
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0.92, 0, 0.86, 0)
-    frame.Position = UDim2.new(0.04, 0, 0.07, 0)
+    frame.Size = UDim2.new(0.62, 0, 0.52, 0) -- panel kecil, tidak makan layar (user 13 Des)
+    frame.Position = UDim2.new(0.02, 0, 0.04, 0)
     frame.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     frame.BorderSizePixel = 1
     frame.ZIndex = 999
@@ -102,7 +105,7 @@ pcall(function()
     title.TextColor3 = Color3.fromRGB(255, 220, 120)
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Font = Enum.Font.Code
-    title.TextSize = 16
+    title.TextSize = 13
     title.ZIndex = 1000
     title.Text = "  PROBE SUNTOPIA-8 (scan jalan...)"
     title.Parent = frame
@@ -114,7 +117,7 @@ pcall(function()
     status.TextColor3 = Color3.fromRGB(255, 220, 120)
     status.TextXAlignment = Enum.TextXAlignment.Left
     status.Font = Enum.Font.Code
-    status.TextSize = 13
+    status.TextSize = 11
     status.ZIndex = 1000
     status.Text = "Memulai scan, tunggu baris SELESAI..."
     status.Parent = frame
@@ -151,7 +154,7 @@ pcall(function()
     box.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
     box.TextColor3 = Color3.fromRGB(220, 220, 220)
     box.Font = Enum.Font.Code
-    box.TextSize = 13
+    box.TextSize = 11
     box.TextXAlignment = Enum.TextXAlignment.Left
     box.TextYAlignment = Enum.TextYAlignment.Top
     box.MultiLine = true
@@ -446,9 +449,30 @@ local function scanAll(label)
     return f
 end
 
+-- getgc tidak stabil antar panggilan (bukti laporan v1): satu
+-- scan kosong tidak membuktikan apa-apa. Ulang sampai Hud+Inv
+-- ketemu, maks 6 percobaan jeda 1 dtk; pakai scan berhasil yang
+-- sama untuk semua bagian dump. Gagal 6x: kembalikan percobaan
+-- terbaik + laporan jujur.
+local function scanUntil(label)
+    local best, bestScore = nil, -1
+    for attempt = 1, 6 do
+        local f = scanAll(label .. " percobaan " .. attempt .. "/6")
+        local score = (f.hud and 2 or 0) + (f.inv and 2 or 0)
+            + (f.world and 1 or 0) + #f.fns + #f.stats
+        if score > bestScore then best, bestScore = f, score end
+        if f.hud and f.inv then return f, true end
+        if attempt < 6 then task.wait(1) end
+    end
+    add("  " .. label .. ": getgc tidak stabil sesudah 6 percobaan,")
+    add("  Hud/Inv belum ketemu bersamaan. Execute ulang di dalam")
+    add("  world sampai karakter kelihatan, lalu tempel laporan ini.")
+    return best, false
+end
+
 local found
 section("1. Scan awal", function()
-    found = scanAll("scan awal")
+    found = scanUntil("scan awal")
     if found.inv then
         local sel = rawget(found.inv, "selected")
         add("  Inv.selected=" .. ser(sel)
@@ -555,7 +579,7 @@ section("5. Identitas salinan edItemStats antar panggilan", function()
             task.wait(0.5)
         end
     end
-    local again = scanAll("scan sesudah 3x punchRange")
+    local again = scanUntil("scan sesudah 3x punchRange")
     add("  salinan sesudah=" .. tostring(#again.stats)
         .. " (awal " .. tostring(#found.stats) .. ")")
     local oldSet = {}
@@ -585,7 +609,7 @@ section("6. Ganti pegangan lalu scan ulang", function()
         add("  scan ulang dalam " .. tostring(i) .. "...")
         task.wait(1)
     end
-    local after = scanAll("scan sesudah ganti pegangan")
+    local after = scanUntil("scan sesudah ganti pegangan")
     if after.inv then
         local sel = rawget(after.inv, "selected")
         add("  Inv.selected sesudah=" .. ser(sel)
