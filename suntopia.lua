@@ -1,4 +1,4 @@
--- AmbaSun ST v0.2.2 | Mesin aksi klik, Auto Connect hidup lagi
+-- AmbaSun ST v0.2.3 | Satu pemetaan koordinat + Fist id 18
 -- HOOK-FREE TOTAL: tidak mengganti fungsi game apa pun (anti-cheat
 -- Suntopia mendeteksi Hook:Keybind.isDown). Gerak via
 -- VirtualInputManager SendKeyEvent A/D/W/S (terbukti probe-3).
@@ -1783,19 +1783,24 @@ local function getView()
     return { tiles = tiles, pv = pv, ts = sample.AbsoluteSize.X }
 end
 
+-- Tile LOGIKA karakter (ME): tanpa Calib. Calib hanya menggeser
+-- titik klik layar di St.tilePoint, tidak pernah menggeser tile
+-- target/verifikasi/break (v0.2.3: satu pemetaan koordinat;
+-- sebelumnya klik dan verifikasi beda sebesar Calib -> blok
+-- terpasang di tetangga, farm mengulang place, break diam).
 local function getPlayerTile()
     if Refs.State then
         local ok, s = pcall(Refs.State)
         if ok and type(s) == "table" and type(s.x) == "number" then
             if s.active == false then return nil end
-            return math.floor(s.x) + State.CalibX, math.floor(s.y - 0.475) + State.CalibY
+            return math.floor(s.x), math.floor(s.y - 0.475)
         end
     end
     local v = getView()
     if not v then return nil end
     local center = v.pv.AbsolutePosition + v.pv.AbsoluteSize / 2
     local rel = center - v.tiles.AbsolutePosition
-    return math.floor(rel.X / v.ts) + State.CalibX, math.floor(rel.Y / v.ts) + State.CalibY
+    return math.floor(rel.X / v.ts), math.floor(rel.Y / v.ts)
 end
 
 -- Tile, block & mode Auto Farm yang dipakai sekarang (Pabrik memakai miliknya sendiri)
@@ -1844,6 +1849,7 @@ St.selSlot = nil     -- slot quickbar yang terakhir terbukti terpilih
 St.slotOf = {}       -- id item -> slot quickbar yang terbukti
 St.winRects = {}     -- rect GUI executor (window AmbaSun) penelan klik
 St.winScanAt = -99
+St.placeFailAt = {} -- target place gagal offset tetangga -> waktu (anti ulang membabi buta)
 
 function St.note(key, msg)
     local now = os.clock()
@@ -1999,6 +2005,9 @@ function St.clickPoint(pos, what)
     return a and b
 end
 
+-- Titik klik layar tile logika (x,y). CalibX/CalibY HANYA koreksi
+-- titik klik ini (origin container Tiles bisa bergeser); tile
+-- logika target/verifikasi tidak ikut digeser.
 function St.tilePoint(x, y)
     local v = getView()
     if not v then return nil end
@@ -2058,29 +2067,24 @@ function St.selectItem(id)
     return false
 end
 
--- Tangan kosong: selected nil/0. Coba tekan ulang slot terpilih
--- (deselect), lalu tiap slot dua kali. Gagal = tidak punch.
+-- Tangan kosong Suntopia = Fist item id 18 (probe-5:
+-- Inv.selected=18, handPower=1), BUKAN nil/0. Pilih lewat
+-- St.selectItem(18); nil/0 tetap diterima cadangan, deselect
+-- slot dicoba terakhir. Gagal = tidak punch (jangan punch
+-- dengan Dirt/block terpilih).
 function St.selectFist()
     local sel = St.selectedId()
-    if sel == nil or sel == 0 then return true end
+    if sel == nil or sel == 0 or sel == 18 then return true end
+    if itemName(sel) == "Fist" then return true end
+    if St.selectItem(18) then return true end
     if St.selSlot then
         St.tapKey(St.slotCodes[St.selSlot])
         task.wait(0.09)
         sel = St.selectedId()
-        if sel == nil or sel == 0 then return true end
+        if sel == nil or sel == 0 or sel == 18 then return true end
     end
-    for i = 1, 4 do
-        St.tapKey(St.slotCodes[i])
-        task.wait(0.09)
-        sel = St.selectedId()
-        if sel == nil or sel == 0 then St.selSlot = i return true end
-        St.tapKey(St.slotCodes[i])
-        task.wait(0.09)
-        sel = St.selectedId()
-        if sel == nil or sel == 0 then St.selSlot = i return true end
-    end
-    St.note("fist", "Tangan kosong tidak bisa dipastikan, punch ditahan")
-    State.LastAction = "Tangan kosong tidak terpilih, punch ditahan"
+    St.note("fist", "Fist tidak ada di quickbar - taruh Fist di slot 1-4 dulu, punch ditahan")
+    State.LastAction = "Taruh Fist di slot 1-4 dulu, punch ditahan"
     return false
 end
 
@@ -2100,14 +2104,42 @@ local function sendSetTile(layer, x, y, id)
         return St.foreign("Place " .. tostring(layer) .. "/hapus tile")
     end
     if tileAt(layer, x, y) == id then return true end
+    -- Target yang barusan gagal dengan blok mendarat di tetangga
+    -- tidak diulang membabi buta (kecuali Calib diubah user).
+    local failKey = layer .. "," .. x .. "," .. y .. "," .. id
+        .. "," .. State.CalibX .. "," .. State.CalibY
+    if os.clock() - (St.placeFailAt[failKey] or -99) < 20 then
+        State.LastAction = "Place (" .. x .. "," .. y
+            .. ") ditahan: klik sebelumnya mendarat di tetangga, cek Calib"
+        return false
+    end
     if not St.selectItem(id) then return false end
     local pos = St.tilePoint(x, y)
     if not pos then
         State.LastAction = "Place gagal: view tile tidak ketemu"
         return false
     end
+    -- Catat 4 tetangga sebelum klik: blok BARU di tetangga sesudah
+    -- klik = offset pemetaan, bukan blok lama.
+    local neigh = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+    local before = {}
+    for i, d in ipairs(neigh) do before[i] = tileAt(layer, x + d[1], y + d[2]) end
     if not St.clickPoint(pos, "Place tile") then return false end
-    if St.waitTile(layer, x, y, id, 0.7) then return true end
+    if St.waitTile(layer, x, y, id, 0.7) then
+        St.placeFailAt[failKey] = nil
+        return true
+    end
+    for i, d in ipairs(neigh) do
+        if before[i] ~= id and tileAt(layer, x + d[1], y + d[2]) == id then
+            St.placeFailAt[failKey] = os.clock()
+            State.LastAction = "Place " .. itemName(id) .. " terpasang di ("
+                .. (x + d[1]) .. "," .. (y + d[2]) .. "), target (" .. x
+                .. "," .. y .. ") offset (" .. d[1] .. "," .. d[2]
+                .. ") - naikkan CalibX " .. d[1] .. " CalibY " .. d[2]
+            St.note("placeoffset", State.LastAction)
+            return false
+        end
+    end
     State.LastAction = "Place " .. itemName(id) .. " (" .. x .. "," .. y
         .. ") klik tidak terbukti berubah"
     St.note("placefail", "Place klik tidak terbukti - cek quickbar/jangkauan/window")
@@ -2186,7 +2218,15 @@ local function tryBreak(x, y, includeBg)
     elseif includeBg and bg ~= 0 then
         layer, id = "bg", bg
     end
-    if not layer or not canBreak(id) then return nil end
+    if not layer then
+        State.LastAction = "Break dilewati: tile (" .. x .. "," .. y .. ") kosong"
+        return nil
+    end
+    if not canBreak(id) then
+        State.LastAction = "Break dilewati: " .. itemName(id) .. " (" .. x
+            .. "," .. y .. ") tidak bisa dipecah"
+        return nil
+    end
     -- Punch background belum terbukti lewat klik: tetap digerbang.
     if layer == "bg" then St.foreign("Pukul background") return nil end
 
@@ -2198,7 +2238,11 @@ local function tryBreak(x, y, includeBg)
         PlacedAt[key] = nil
     end
 
-    if not St.selectFist() then return nil end
+    if not St.selectFist() then
+        State.LastAction = "Break (" .. x .. "," .. y
+            .. ") ditahan: Fist tidak terpilih (taruh Fist di slot 1-4)"
+        return nil
+    end
     local pos = St.tilePoint(x, y)
     if not pos then
         State.LastAction = "Pukul gagal: view tile tidak ketemu"
@@ -2672,6 +2716,13 @@ local function updateStatus()
         .. "\nBlock    : " .. (sel and (itemName(sel) .. " x" .. invCount(sel)) or "-")
         .. "\nKarakter : " .. (px and ("(" .. px .. "," .. py .. ")") or "tidak di world")
         .. "\nTile     : " .. offsetsText()
+        .. "\nME/target: " .. (px and (function()
+            local o = sortedOffsets()[1]
+            if not o then return "(" .. px .. "," .. py .. ") target -" end
+            return "(" .. px .. "," .. py .. ") target (" .. (px + o.dx)
+                .. "," .. (py + o.dy) .. ") dy=" .. o.dy
+        end)() or "-")
+        .. " Calib=(" .. State.CalibX .. "," .. State.CalibY .. ")"
         .. "\nPlace/Break/Collect : " .. State.Placed .. " / " .. State.Broken .. " / " .. State.Collected
         .. (State.CollectFail > 0 and (" (ditolak " .. State.CollectFail .. ")") or "")
         .. (State.Dropped > 0 and ("\nDrop seed: di-drop " .. State.Dropped) or "")
@@ -9229,7 +9280,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "AmbaSun",
     Icon = "sprout",
-    Author = "ST v0.2.2 | Aksi klik, Auto Connect hidup lagi",
+    Author = "ST v0.2.3 | Satu pemetaan koordinat + Fist id 18",
     Folder = "KzoyzSun",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",

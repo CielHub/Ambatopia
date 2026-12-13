@@ -120,3 +120,4 @@ hasil probe — mesin Pabrik/Farmer/A* disalin, lapisan sentuh game diganti.
   loadstring(game:HttpGet("https://raw.githubusercontent.com/CielHub/Ambatopia/main/probe-suntopia-1.lua"))()
   ```
 - [ ] 14 Des 2026: probe-8 v2 lokal (scan getgc diulang maks 6x sampai Hud+Inv ketemu, semua dump dari scan berhasil yang sama; laporan v1 membuktikan getgc berubah/terpotong antar panggilan; belum push/tes).
+- [ ] ST v0.2.3 lokal (satu pemetaan koordinat: Calib hanya titik klik, tile logika tanpa Calib; verifikasi tetangga + anti ulang place; Fist id 18; status break jujur; compile OK, belum push/tes).
