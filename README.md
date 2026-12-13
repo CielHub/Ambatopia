@@ -92,6 +92,7 @@ hasil probe — mesin Pabrik/Farmer/A* disalin, lapisan sentuh game diganti.
 - [x] 13 Des 2026: `probe-suntopia-5.lua` read-only disiapkan lokal (dump kandidat celah CELAH-MAP: Hud range/power, fungsi tangan, World/State/outfit/drops/ItemDB; nol mutasi/klik/input, belum push/tes).
 - [x] 13 Des 2026: `probe-suntopia-6.lua` disiapkan lokal (tabel adminRangeOff/isStaffCached/reachBonus, World finder longgar, dig/hits/reach ItemDB, Hud+pegangan, satu klik tile +5,0 di luar range 2,5; nol mutasi field, belum push/tes).
 - [x] 13 Des 2026: `probe-suntopia-7.lua` disiapkan lokal (satu variabel reachBonus=6 ke semua salinan edItemStats, ukur punchRange/buildRange, satu klik tile +5,0, reachBonus dikembalikan selalu termasuk saat error; belum push/tes).
+- [x] 13 Des 2026: `probe-suntopia-8.lua` read-only disiapkan lokal (cari tabel live reachBonus: fungsi berkonstanta edItemStats + upvalue dalam, Hud mentah, pemilik adminRangeOff/isStaffCached, identitas salinan antar panggilan + sesudah ganti pegangan hitung mundur 8 dtk; nol mutasi/klik, belum push/tes).
 - [ ] Urutan tes user v0.2.1 (sesudah bahas + gas push):
       1. taruh Dirt di quickbar slot 1-4, minimize window;
       2. Auto Farm Dirt kecil (grid kecil, Place+Break): block
