@@ -311,9 +311,29 @@ if not (okV and vim) then
 end
 local char = LP and LP.Character
 local hrp = char and char:FindFirstChild("HumanoidRootPart")
-add("  HumanoidRootPart: " .. (hrp and "ADA" or "TIDAK"))
-if not hrp then
-    add("=== SELESAI (berhenti: karakter belum siap) ===")
+add("  Character: " .. tostring(char) .. " | HumanoidRootPart: "
+    .. (hrp and "ADA" or "TIDAK"))
+-- Game 2D: posisi diukur dari PlayerView relatif terhadap Tiles
+-- (satuan tile), sama seperti getPlayerTile AmbaHub. HRP tidak ada
+-- di Suntopia (terbukti laporan 13 Des), jadi bukan patokan.
+local function playerTileFloat()
+    local gg = pg and pg:FindFirstChild("GameGui")
+    local cam = gg and gg:FindFirstChild("World")
+        and gg.World:FindFirstChild("Camera")
+    local tiles = cam and cam:FindFirstChild("Tiles")
+    local pv = cam and cam:FindFirstChild("PlayerView")
+    if not (tiles and pv) then return nil end
+    local sample = tiles:FindFirstChildWhichIsA("ImageLabel")
+    if not sample or sample.AbsoluteSize.X <= 0 then return nil end
+    local center = pv.AbsolutePosition + pv.AbsoluteSize / 2
+    local rel = center - tiles.AbsolutePosition
+    return rel.X / sample.AbsoluteSize.X, rel.Y / sample.AbsoluteSize.X
+end
+local tx0, ty0 = playerTileFloat()
+add("  posisi tile PlayerView: " .. (tx0
+    and string.format("%.2f, %.2f", tx0, ty0) or "TIDAK KETEMU"))
+if not tx0 then
+    add("=== SELESAI (berhenti: GameGui/PlayerView tidak ketemu) ===")
     return
 end
 local function isDownTry(saved, label)
@@ -327,8 +347,7 @@ add("  sebelum: IsKeyDown(" .. tostring(code) .. ")="
     .. tostring(uis:IsKeyDown(code)))
 isDownTry(P.savedMap, "savedMap")
 isDownTry({}, "{}")
-local pos0 = hrp.Position
-add("  posisi sebelum: " .. string.format("%.2f, %.2f, %.2f", pos0.X, pos0.Y, pos0.Z))
+add("  posisi tile sebelum: " .. string.format("%.2f, %.2f", tx0, ty0))
 local sent, duringKey, duringDown = false, false, false
 local okSend, errSend = pcall(function()
     vim:SendKeyEvent(true, code, false, game)
@@ -348,14 +367,12 @@ add("  SendKeyEvent terkirim=" .. tostring(sent)
     .. " ok=" .. tostring(okSend)
     .. (okSend and "" or (" error=" .. tostring(errSend))))
 task.wait(0.25)
-local pos1 = hrp.Position
-add("  posisi sesudah: " .. string.format("%.2f, %.2f, %.2f", pos1.X, pos1.Y, pos1.Z))
-add("  delta: " .. string.format("%.2f, %.2f, %.2f",
-    pos1.X - pos0.X, pos1.Y - pos0.Y, pos1.Z - pos0.Z)
-    .. " | jarak mendatar=" .. string.format("%.2f",
-    math.sqrt((pos1.X - pos0.X) ^ 2 + (pos1.Z - pos0.Z) ^ 2)))
+local tx1, ty1 = playerTileFloat()
+tx1, ty1 = tx1 or tx0, ty1 or ty0
+add("  posisi tile sesudah: " .. string.format("%.2f, %.2f", tx1, ty1))
+add("  delta tile: " .. string.format("%.2f, %.2f", tx1 - tx0, ty1 - ty0))
 add("  sesudah dilepas: IsKeyDown=" .. tostring(uis:IsKeyDown(code)))
-local moved = math.sqrt((pos1.X - pos0.X) ^ 2 + (pos1.Z - pos0.Z) ^ 2) > 0.5
+local moved = math.abs(tx1 - tx0) > 0.3
 if moved and duringDown then
     add("  VONIS: BERGERAK + isDown game membaca VIM. Jalur hook-free TERBUKTI.")
 elseif moved then
