@@ -1,4 +1,4 @@
-# Project Suntopia — ST v0.2.0 mesin aksi klik (draf lokal, 13 Des 2026)
+# Project Suntopia — ST v0.2.1 cek window diperbaiki (draf lokal, 13 Des 2026)
 
 > **Jangan execute AmbaHub/Growtopian mentah di Suntopia** — anti-cheat
 > mendeteksi `Hook:Keybind.isDown` karena script itu mengganti
@@ -79,7 +79,17 @@ hasil probe — mesin Pabrik/Farmer/A* disalin, lapisan sentuh game diganti.
       grid berubah, hit dibatasi. Klik tertutup window AmbaSun
       ditolak + minta minimize. bg/hapus + jalur ForeignCall lain
       tetap digerbang, safe-boot tetap. Compile + audit grep bersih.
-- [ ] Urutan tes user v0.2.0 (sesudah bahas + gas push):
+- [x] 13 Des 2026: **ST v0.2.1 draf lokal siap, belum push.**
+      Tes v0.2.0 user: window sudah minimize tapi place tetap
+      ditolak "tertutup window" (false positive: scan menghitung
+      semua GuiObject Visible sendiri, termasuk anak window
+      minimize/ScreenGui Enabled=false/frame Active=false/toast).
+      v0.2.1 hanya menghitung GuiButton/TextBox/Active=true dengan
+      rantai Visible+Enabled penuh, bukan toast, cache 0,5 dtk,
+      dan penolakan menyebut nama GUI penutupnya. Window tidak
+      disembunyikan otomatis (root WindUI tidak dipegang; risiko
+      mengunci user + flicker).
+- [ ] Urutan tes user v0.2.1 (sesudah bahas + gas push):
       1. taruh Dirt di quickbar slot 1-4, minimize window;
       2. Auto Farm Dirt kecil (grid kecil, Place+Break): block
          terpasang beneran, lalu pecah, hitungan Place/Break sesuai

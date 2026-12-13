@@ -1,4 +1,4 @@
--- AmbaSun ST v0.2.0 | Mesin aksi klik untuk Suntopia
+-- AmbaSun ST v0.2.1 | Mesin aksi klik, cek window diperbaiki
 -- HOOK-FREE TOTAL: tidak mengganti fungsi game apa pun (anti-cheat
 -- Suntopia mendeteksi Hook:Keybind.isDown). Gerak via
 -- VirtualInputManager SendKeyEvent A/D/W/S (terbukti probe-3).
@@ -11,6 +11,15 @@
 -- (terbukti probe-4 v3), hasil diverifikasi dari grid. Jalur
 -- ForeignCall lain (drop/splice/vend/netCall/leave/enter) tetap
 -- digerbang.
+-- v0.2.1: cek tertutup-window v0.2.0 false positive (video user:
+-- window sudah minimize, place tetap ditolak). Penyebabnya scan
+-- menghitung SEMUA GuiObject Visible sendiri, termasuk anak window
+-- minimize (induk tersembunyi, anak Visible=true, rect lama),
+-- ScreenGui AmbaSun yang Enabled=false (grid/fly), frame wadah
+-- layar-penuh Active=false, dan toast. Sekarang hanya objek yang
+-- benar-benar bisa menelan klik: rantai Visible+Enabled penuh,
+-- GuiButton/TextBox/Active=true, bukan toast; penolakan menyebut
+-- nama GUI penutupnya.
 -- DRAF LOKAL, belum push, belum tes in-game.
 
 local G = (getgenv and getgenv()) or _G
@@ -1860,11 +1869,62 @@ function St.tapKey(code)
     return a and b
 end
 
--- Rect GUI executor yang bisa menelan klik tile (window AmbaSun,
--- popup, tombol buka). Window TIDAK disembunyikan otomatis (API
--- WindUI tidak pasti, user bisa terkunci di luar); klik yang
--- tertutup window DITOLAK + user diminta minimize. Scan di-cache
--- 2 detik supaya tidak berat di loop farm.
+-- Rect GUI yang BENAR-BENAR bisa menelan klik tile. Window TIDAK
+-- disembunyikan otomatis: script tidak memegang referensi root
+-- ScreenGui WindUI, menyembunyikan gethui bisa ikut menyembunyikan
+-- UI executor + pill buka window (user terkunci) dan flicker tiap
+-- klik farm. Klik tertutup DITOLAK + nama GUI-nya disebut.
+-- v0.2.0 false positive karena menghitung semua GuiObject yang
+-- Visible sendiri: anak window minimize (induk tersembunyi, anak
+-- tetap Visible=true dengan rect lama), ScreenGui Enabled=false
+-- (grid/fly AmbaSun), frame wadah Active=false, toast notifikasi.
+-- Frame Active=false tidak menelan klik di Roblox; yang menelan
+-- hanya GuiButton, TextBox, atau GuiObject Active=true.
+function St.guiPath(d)
+    local parts, cur = {}, d
+    while cur and #parts < 4 do
+        table.insert(parts, 1, cur.Name)
+        cur = cur.Parent
+        if cur and (cur:IsA("ScreenGui") or cur.Name == "PlayerGui") then
+            table.insert(parts, 1, cur.Name)
+            break
+        end
+    end
+    return table.concat(parts, "/")
+end
+
+function St.effectivelyShown(d)
+    local cur = d
+    while cur do
+        if cur:IsA("LayerCollector") and not cur.Enabled then return false end
+        if cur:IsA("GuiObject") and not cur.Visible then return false end
+        cur = cur.Parent
+        if cur and not (cur:IsA("GuiObject") or cur:IsA("LayerCollector")) then
+            break
+        end
+    end
+    return true
+end
+
+function St.canSwallow(d)
+    if not (d:IsA("GuiButton") or d:IsA("TextBox")
+        or (d:IsA("GuiObject") and d.Active)) then
+        return false
+    end
+    -- Toast notifikasi sendiri tidak boleh memblokir aksi berikutnya
+    local cur = d
+    while cur and not cur:IsA("ScreenGui") do
+        local n = string.lower(cur.Name)
+        if string.find(n, "notification", 1, true)
+            or string.find(n, "toast", 1, true)
+            or string.find(n, "notify", 1, true) then
+            return false
+        end
+        cur = cur.Parent
+    end
+    return St.effectivelyShown(d)
+end
+
 function St.scanWindowRects()
     local rects = {}
     local roots = {}
@@ -1882,12 +1942,13 @@ function St.scanWindowRects()
         local ok, desc = pcall(function() return root:GetDescendants() end)
         if ok then
             for _, d in ipairs(desc) do
-                if d:IsA("GuiObject") and d.Visible
-                    and d.AbsoluteSize.X > 0 and d.AbsoluteSize.Y > 0 then
+                if d:IsA("GuiObject")
+                    and d.AbsoluteSize.X > 0 and d.AbsoluteSize.Y > 0
+                    and St.canSwallow(d) then
                     rects[#rects + 1] = {
                         x = d.AbsolutePosition.X, y = d.AbsolutePosition.Y,
                         w = d.AbsoluteSize.X, h = d.AbsoluteSize.Y,
-                        name = d.Name,
+                        name = St.guiPath(d),
                     }
                 end
             end
@@ -1898,7 +1959,9 @@ function St.scanWindowRects()
 end
 
 function St.pointBlocked(pos)
-    if os.clock() - St.winScanAt > 2 then St.scanWindowRects() end
+    -- Cache 0,5 dtk: minimize/geser window langsung terbaca, scan
+    -- tetap tidak jalan tiap klik.
+    if os.clock() - St.winScanAt > 0.5 then St.scanWindowRects() end
     for _, r in ipairs(St.winRects) do
         if pos.X >= r.x and pos.X <= r.x + r.w
             and pos.Y >= r.y and pos.Y <= r.y + r.h then
@@ -1918,8 +1981,9 @@ function St.clickPoint(pos, what)
     end
     local blocked = St.pointBlocked(pos)
     if blocked then
-        St.note("window", what .. " tertutup window AmbaSun - minimize dulu")
-        State.LastAction = what .. " tertutup window, minimize dulu"
+        St.note("window:" .. blocked, what .. " tertutup GUI " .. blocked
+            .. " - minimize/geser dulu")
+        State.LastAction = what .. " tertutup GUI " .. blocked
         return false
     end
     local gap = 0.18 - (os.clock() - St.lastClickAt)
@@ -9165,7 +9229,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "AmbaSun",
     Icon = "sprout",
-    Author = "ST v0.2.0 | Aksi klik + safe-boot",
+    Author = "ST v0.2.1 | Aksi klik, cek window diperbaiki",
     Folder = "KzoyzSun",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",
