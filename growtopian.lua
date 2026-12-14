@@ -1,4 +1,4 @@
--- Ambatopia Topian v0.1.1 | Port AmbaHub v8.2.6 untuk Growtopian
+-- Ambatopia Topian v0.1.2 | Port AmbaHub v8.2.6 untuk Growtopian
 -- Basis: snapshot k-v8.2.6.lua. Yang diubah HANYA identitas + default
 -- Penjaga (blacklist/whitelist Growlock dikosongkan). Mesin identik.
 -- Config: KzoyzTopian. Belum tes in-game: tes window -> gerak -> 1 aksi.
@@ -1965,11 +1965,17 @@ function Anim.findFast()
     -- cadangan: cari lewat getgc (berat, maksimal sekali per menit)
     if getgc and os.clock() >= (Anim.nextGc or 0) then
         Anim.nextGc = os.clock() + 60
+        local cands = {}
         for _, v in ipairs(getgc(true)) do
-            if type(v) == "function" and Anim.armScore(v) >= 4 then
-                Refs.Arm = v
-                if Anim.bind(v) then return true end
+            if type(v) == "function" then
+                local sc = Anim.armScore(v)
+                if sc >= 4 then cands[#cands + 1] = { fn = v, sc = sc } end
             end
+        end
+        table.sort(cands, function(a, b) return a.sc > b.sc end)
+        for _, c in ipairs(cands) do
+            Refs.Arm = c.fn
+            if Anim.bind(c.fn) then return true end
         end
     end
     return false
@@ -9018,7 +9024,7 @@ end)() end
 local Window = I18N.wrap(WindUI:CreateWindow({
     Title = "Ambatopia",
     Icon = "sprout",
-    Author = "Topian v0.1.1 | Port AmbaHub v8.2.6",
+    Author = "Topian v0.1.2 | Port AmbaHub v8.2.6",
     Folder = "KzoyzTopian",
     Size = UDim2.fromOffset(640, 380),
     Theme = "Dark",
@@ -13286,7 +13292,7 @@ local function reconnect(show)
     findDropRefs(true)
     Auto.findTreeRefs()
     table.clear(DropFailUntil)
-    Anim.fn, Anim.idx = nil, nil
+    Anim.fn, Anim.idx, Anim.set, Anim.nextGc = nil, nil, nil, nil
     pcall(Anim.findFast)
     if State.LiteMode then setLite(true) end
     if Misc.InfJump then hookJammer() end
@@ -13507,26 +13513,28 @@ safe(function()
                 end
 
                 -- animasi: kandidat fungsi tangan
-                add("-- kandidat fungsi tangan (penanda forearm/heldReach/punchReach) --")
+                add("-- kandidat fungsi tangan (skor penanda, tertinggi dulu) --")
                 if getgc then
-                    local n = 0
+                    local cands = {}
                     for _, v in ipairs(getgc(true)) do
                         if type(v) == "function" then
                             local sc = Anim.armScore(v)
-                            if sc >= 1 then
-                                n += 1
-                                add(("A%d score=%d %s"):format(n, sc, fnHead(v)))
-                                add("  penanda: " .. consts(v, function(c)
-                                    return c == "forearm" or c == "heldReach" or c == "punchReach"
-                                        or string.find(string.lower(c), "reach", 1, true) ~= nil
-                                        or string.find(string.lower(c), "arm", 1, true) ~= nil
-                                end))
-                                add("  upvalues: " .. uvSummary(v))
-                                if n >= 4 then break end
-                            end
+                            if sc >= 1 then cands[#cands + 1] = { fn = v, sc = sc } end
                         end
                     end
-                    if n == 0 then add("tidak ada fungsi dengan penanda tangan") end
+                    table.sort(cands, function(a, b) return a.sc > b.sc end)
+                    add("total kandidat skor>=1: " .. #cands)
+                    for n = 1, math.min(#cands, 6) do
+                        local v = cands[n].fn
+                        add(("A%d score=%d %s"):format(n, cands[n].sc, fnHead(v)))
+                        add("  penanda: " .. consts(v, function(c)
+                            return c == "forearm" or c == "punchReach" or c == "heldReach"
+                                or c == "armFront" or c == "armBack" or c == "swingHeld"
+                                or c == "heldBack" or c == "armAmt" or c == "swingRot"
+                        end))
+                        add("  upvalues: " .. uvSummary(v))
+                    end
+                    if #cands == 0 then add("tidak ada fungsi dengan penanda tangan") end
                 end
 
                 local text = table.concat(L, "\n")
